@@ -66,4 +66,53 @@ input:focus, textarea:focus { outline: 2px solid #d9622b55; border-color: #d9622
 .fab { position: fixed; right: 16px; bottom: 16px; padding: 14px 20px; box-shadow: 0 4px 12px #0003; }
 .back { color: #d9622b; text-decoration: none; }
 header { margin-bottom: 8px; }
-.btn.danger { margin-top: 32px; background: transparent; color: #c0392b; border: 1px solid #c0392b55; }
+.btn.share { display: block; width: 100%; margin-top: 24px; }
+.btn.danger { display: block; width: 100%; margin-top: 12px; background: transparent; color: #c0392b; border: 1px solid #c0392b55; }
+
+/* ---------- phone (e.g. Samsung Galaxy A16, ~385px wide) ---------- */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { -webkit-tap-highlight-color: transparent; overflow-x: hidden; }
+.app {
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+  padding-top: max(16px, env(safe-area-inset-top));
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+input, textarea { font-size: 16px; min-width: 0; } /* 16px stops Android/iOS zoom-on-focus */
+.btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.back { display: inline-flex; align-items: center; min-height: 44px; }
+.card { min-width: 0; }
+.card > div:last-child { min-width: 0; }
+.card h3, .card p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fab { bottom: calc(16px + env(safe-area-inset-bottom)); }
+
+@media (max-width: 480px) {
+  h1 { font-size: 1.6rem; }
+  .title { font-size: 1.2rem; }
+  .photo { border-radius: 12px; }
+  .photo-actions .btn { flex: 1 1 0; padding-left: 8px; padding-right: 8px; }
+  .link-form input { flex: 1; }
+  .ing-qty { flex: 0 0 32%; }
+  .servings input { width: 60px; padding: 8px; }
+  .fab { left: 16px; right: 16px; text-align: center; }
+}
+
+/* very narrow phones / split-screen */
+@media (max-width: 340px) {
+  .rows li { flex-wrap: wrap; }
+  .ing-qty, .ing-name { flex: 1 1 100%; }
+}
+[hidden] { display: none !important; } /* keep hidden buttons hidden despite display rules above */
+
+/* ingredient unit picker */
+.ing-unit {
+  font: inherit; font-size: 16px; color: inherit; min-width: 0;
+  padding: 10px 8px; border: 1px solid #e3d9ce; border-radius: 10px; background: #fff;
+  flex: 0 0 auto; max-width: 34%;
+}
+@media (max-width: 480px) {
+  .rows li:has(.ing-unit) { flex-wrap: wrap; }
+  .ing-qty { flex: 1 1 0; }
+  .ing-unit { flex: 1 1 0; max-width: none; }
+  .ing-name { flex: 1 1 100%; }
+}

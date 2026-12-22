@@ -114,6 +114,78 @@ $("deleteBtn").addEventListener("click", () => {
   location.hash = "#/";
 });
 
+/* ---------- share / import ---------- */
+const FORMAT = "diary-recipe";
+
+function fileName(r) {
+  const base = (r.title.trim() || "recipe").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") || "recipe";
+  return base + ".diary.json";
+}
+
+$("shareBtn").addEventListener("click", async () => {
+  const r = current;
+  const { id, updated, ...recipe } = r;
+  recipe.ingredients = recipe.ingredients.filter((i) => !ingEmpty(i));
+  recipe.steps = recipe.steps.filter((s) => !stepEmpty(s));
+  const json = JSON.stringify({ format: FORMAT, version: 1, recipe }, null, 2);
+  const file = new File([json], fileName(r), { type: "application/json" });
+
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: r.title.trim() || "Recipe" });
+      return;
+    } catch (err) {
+      if (err.name === "AbortError") return; // user closed the share sheet
+    }
+  }
+  // fallback: download the file
+  const url = URL.createObjectURL(file);
+  const a = Object.assign(document.createElement("a"), { href: url, download: file.name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+function sanitizeImported(data) {
+  const r = data && data.format === FORMAT && data.recipe;
+  if (!r || typeof r !== "object") return null;
+  const str = (v) => (typeof v === "string" ? v : "");
+  const servings = parseInt(r.servings, 10);
+  const ingredients = (Array.isArray(r.ingredients) ? r.ingredients : []).map((i) => {
+    const qty = str(i && i.qty);
+    return { qty, unit: str(i && i.unit), name: str(i && i.name), ...parseQty(qty) };
+  });
+  const steps = (Array.isArray(r.steps) ? r.steps : []).map((s) => ({ text: str(s && s.text) }));
+  const image = str(r.image);
+  return {
+    id: uid(),
+    title: str(r.title),
+    image: /^(https?:|data:image\/)/.test(image) ? image : "",
+    servings: servings >= 1 ? servings : 2,
+    ingredients, steps,
+    updated: Date.now(),
+  };
+}
+
+$("importFile").addEventListener("change", async (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  let added = 0;
+  for (const f of files) {
+    try {
+      const r = sanitizeImported(JSON.parse(await f.text()));
+      if (r) { recipes.push(r); added++; }
+    } catch {}
+  }
+  if (added) {
+    try { localStorage.setItem(KEY, JSON.stringify(recipes)); } catch {
+      alert("Storage is full - delete a recipe and try again.");
+    }
+    showList();
+  }
+  const failed = files.length - added;
+  if (failed) alert(failed === files.length ? "That file isn't a Diary recipe." : `${failed} file(s) weren't valid Diary recipes and were skipped.`);
+});
+
 /* ---------- scaling ---------- */
 // Quantity text like "200 g", "1/2 cup", "1 1/2 tsp", "0,5 l" -> number + rest.
 function parseQty(text) {
@@ -224,13 +296,23 @@ function renderList(listEl, items, row, isEmpty) {
   }
 }
 
+const UNITS = ["gram", "kilo", "liter", "big spoon", "coffee spoon"];
+
 const ingredientRow = {
-  blank: () => ({ qty: "", name: "", num: null, rest: "" }),
+  blank: () => ({ qty: "", unit: "", name: "", num: null, rest: "" }),
   build(item) {
     const li = document.createElement("li");
     const qty = Object.assign(document.createElement("input"), {
-      className: "ing-qty", placeholder: "Qty (e.g. 200 g)", value: item.qty,
+      className: "ing-qty", placeholder: "e.g. 200 g", value: item.qty,
     });
+    const unit = document.createElement("select");
+    unit.className = "ing-unit";
+    unit.setAttribute("aria-label", "Unit");
+    unit.append(new Option("Unit", ""));
+    const units = item.unit && !UNITS.includes(item.unit) ? [...UNITS, item.unit] : UNITS;
+    units.forEach((u) => unit.append(new Option(u, u)));
+    unit.value = item.unit || "";
+    unit.addEventListener("change", () => { item.unit = unit.value; save(); sync(); });
     const name = Object.assign(document.createElement("input"), {
       className: "ing-name", placeholder: "Add ingredient", value: item.name,
     });
@@ -241,7 +323,7 @@ const ingredientRow = {
       save(); sync();
     });
     name.addEventListener("input", () => { item.name = name.value; save(); sync(); });
-    li.append(qty, name);
+    li.append(qty, unit, name);
     return li;
   },
 };
@@ -262,7 +344,7 @@ const stepRow = {
   },
 };
 
-const ingEmpty = (x) => !x.qty.trim() && !x.name.trim();
+const ingEmpty = (x) => !x.qty.trim() && !x.name.trim() && !x.unit;
 const stepEmpty = (x) => !x.text.trim();
 
 function needsRender(items, isEmpty) {
