@@ -1,1 +1,2 @@
-# MyDiary
+# Diary
+

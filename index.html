@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#d9622b">
+  <title>Diary</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <!-- LIST SCREEN -->
+    <div id="listView" hidden>
+      <header><h1>Diary</h1></header>
+      <ul id="recipeList" class="cards"></ul>
+      <p id="emptyMsg" class="muted" hidden>No recipes yet. Tap the button to add your first one.</p>
+      <button id="newBtn" class="btn fab" type="button">+ New recipe</button>
+    </div>
+
+    <!-- EDITOR SCREEN -->
+    <div id="editView" hidden>
+      <header>
+        <a href="#/" class="back">&larr; Recipes</a>
+        <span id="saved" class="saved">Saved</span>
+      </header>
+
+      <input id="title" class="title" type="text" placeholder="Dish name">
+
+      <section class="photo">
+        <img id="photoImg" alt="" hidden>
+        <div id="photoEmpty" class="photo-empty">No picture yet</div>
+      </section>
+      <div class="photo-actions">
+        <label class="btn">
+          Upload picture
+          <input id="file" type="file" accept="image/*" hidden>
+        </label>
+        <button class="btn" id="linkBtn" type="button">From link</button>
+        <button class="btn ghost" id="removeImg" type="button" hidden>Remove</button>
+      </div>
+      <form id="linkForm" class="link-form" hidden>
+        <input id="linkInput" type="url" placeholder="https://example.com/dish.jpg">
+        <button class="btn" type="submit">Use</button>
+      </form>
+
+      <section>
+        <div class="section-head">
+          <h2>Ingredients</h2>
+          <label class="servings">For
+            <input id="servings" type="number" min="1" value="2" inputmode="numeric">
+            people
+          </label>
+        </div>
+        <p class="muted hint">Change the number of people and quantities rescale automatically.</p>
+        <ul id="ingredients" class="rows"></ul>
+      </section>
+
+      <section>
+        <h2>Steps</h2>
+        <ol id="steps" class="rows"></ol>
+      </section>
+
+      <button id="deleteBtn" class="btn danger" type="button">Delete recipe</button>
+    </div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
