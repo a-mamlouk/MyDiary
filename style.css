@@ -189,3 +189,52 @@ input, textarea { font-size: 16px; min-width: 0; } /* 16px stops Android/iOS zoo
 .backup-bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
 .backup-bar .btn { font-size: .9rem; min-height: 40px; }
 .card .card-text { flex: 1 1 0; min-width: 0; }
+
+/* ---------- times, notes, cooking mode, timers ---------- */
+.times { display: flex; gap: 12px; margin-top: 14px; }
+.times label { flex: 1 1 0; font-size: .85rem; color: #8a7f77; display: grid; gap: 4px; }
+.time-field { display: flex; align-items: center; gap: 6px; color: #2b2623; }
+.time-field input { text-align: center; }
+.cook-btn { display: flex; width: 100%; margin-top: 14px; background: #2d7a43; font-weight: 600; }
+#notes { resize: none; overflow: hidden; min-height: 80px; }
+
+.cook-title { font-size: 1.8rem; margin: 4px 0 4px; }
+.checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.check-row {
+  display: flex; gap: 14px; align-items: center; padding: 14px; font-size: 1.15rem; cursor: pointer;
+  background: #fff; border: 1px solid #e3d9ce; border-radius: 12px;
+}
+.check-row input { flex: 0 0 26px; width: 26px; height: 26px; padding: 0; accent-color: #2d7a43; }
+.checklist li.done .check-row, .cook-step.done { opacity: .5; }
+.checklist li.done .check-row span, .cook-step.done .step-text { text-decoration: line-through; }
+.cook-step {
+  display: flex; gap: 14px; align-items: flex-start; padding: 14px; cursor: pointer;
+  background: #fff; border: 1px solid #e3d9ce; border-radius: 12px; -webkit-user-select: none; user-select: none;
+}
+.cook-step .num { margin-top: 0; flex: 0 0 32px; height: 32px; font-size: 1rem; }
+.cook-step.current { border-color: #d9622b; box-shadow: 0 0 0 2px #d9622b55; }
+.cook-step.done .num { background: #2d7a43; font-size: 0; }
+.cook-step.done .num::after { content: "\2713"; font-size: 1.05rem; }
+.step-body { flex: 1; min-width: 0; }
+.step-text { margin: 0; font-size: 1.25rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.step-timers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.timer-chip { background: #fde8d9; border-color: #f3cfb8; color: #b24a17; min-height: 40px; padding: 6px 14px; font-size: .95rem; }
+.cook-done { text-align: center; font-size: 1.2rem; color: #2d7a43; font-weight: 600; margin: 20px 0 0; }
+.cook-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; background: #fff; border: 1px solid #e3d9ce; border-radius: 12px; padding: 12px; }
+.cook-actions { display: flex; gap: 10px; margin-top: 24px; }
+.cook-actions .btn { flex: 1 1 0; }
+#cookView { padding-bottom: 90px; }
+
+.timer-bar {
+  position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 536px; margin: 0 auto;
+  display: grid; gap: 6px; padding: 8px; background: #2b2623; color: #fff; border-radius: 14px; box-shadow: 0 4px 14px #0005;
+}
+.timer-row { display: flex; align-items: center; gap: 10px; padding-left: 6px; }
+.timer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timer-time { font-size: 1.4rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+.timer-row .icon-btn { color: #fff; font-size: 1.6rem; }
+.timer-dialog { text-align: center; }
+.timer-dialog h2 { font-size: 1.6rem; color: #d9622b; }
+.timer-msg { list-style: none; margin: 8px 0 16px; padding: 0; font-size: 1.1rem; display: grid; gap: 4px; }
+.timer-dialog .dialog-actions { justify-content: center; }
+.timer-dialog .btn { min-width: 160px; min-height: 52px; font-size: 1.1rem; }

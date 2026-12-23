@@ -8,7 +8,10 @@ let recipes = load();
 function load() {
   try {
     const v2 = JSON.parse(localStorage.getItem(KEY));
-    if (Array.isArray(v2)) return v2.map((r) => ({ ...r, tags: cleanTags(r.tags), favorite: r.favorite === true }));
+    if (Array.isArray(v2)) return v2.map((r) => ({
+      ...r, tags: cleanTags(r.tags), favorite: r.favorite === true,
+      prepTime: minutes(r.prepTime), cookTime: minutes(r.cookTime), notes: typeof r.notes === "string" ? r.notes : "",
+    }));
   } catch {}
   // migrate the single recipe from the first version
   try {
@@ -22,8 +25,12 @@ function load() {
 
 function uid() { return Math.random().toString(36).slice(2, 10); }
 function blankRecipe() {
-  return { id: uid(), title: "", image: "", servings: 2, ingredients: [], steps: [], tags: [], favorite: false, updated: Date.now() };
+  return { id: uid(), title: "", image: "", servings: 2, ingredients: [], steps: [], tags: [], favorite: false, prepTime: 0, cookTime: 0, notes: "", updated: Date.now() };
 }
+
+// whole minutes, 0 = not set
+function minutes(v) { const n = Math.round(Number(v)); return n > 0 ? Math.min(n, 9999) : 0; }
+function fmtMin(n) { return n >= 60 ? `${Math.floor(n / 60)} h${n % 60 ? " " + (n % 60) + " min" : ""}` : `${n} min`; }
 
 // trimmed, de-duplicated (ignoring case), max 30 chars each
 function cleanTags(list) {
@@ -38,7 +45,10 @@ const allTags = () => cleanTags(recipes.flatMap((r) => r.tags || [])).sort((a, b
 
 let saveTimer;
 function save(touch = true) {
-  if (current && touch) current.updated = Date.now(); // favourites/tags-only changes still count, but a star isn't an edit
+  if (current && touch) {
+    current.updated = Date.now(); // a star isn't an edit, so it passes touch = false
+    if (cookState[current.id]) { delete cookState[current.id]; saveCook(); } // edited recipe: old check marks no longer line up
+  }
   try { localStorage.setItem(KEY, JSON.stringify(recipes)); } catch {
     alert("Storage is full - try a smaller picture or delete a recipe.");
   }
@@ -52,9 +62,11 @@ function save(touch = true) {
 let current = null;
 
 function route() {
-  const m = location.hash.match(/^#\/r\/(\w+)/);
+  const m = location.hash.match(/^#\/r\/(\w+)(\/cook)?/);
   const r = m && recipes.find((x) => x.id === m[1]);
-  if (r) showEditor(r); else showList();
+  $("cookView").hidden = true;
+  if (!(r && m[2])) leaveCook();
+  if (r && m[2]) showCook(r); else if (r) showEditor(r); else showList();
 }
 window.addEventListener("hashchange", route);
 
@@ -147,7 +159,8 @@ function renderCards() {
     h.textContent = r.title.trim() || "Untitled dish";
     const p = document.createElement("p");
     const n = r.ingredients.filter((i) => i.name.trim()).length;
-    p.textContent = `${n} ingredient${n === 1 ? "" : "s"} \u00b7 ${r.servings} ${r.servings === 1 ? "person" : "people"}`;
+    const total = (r.prepTime || 0) + (r.cookTime || 0);
+    p.textContent = `${n} ingredient${n === 1 ? "" : "s"} \u00b7 ${r.servings} ${r.servings === 1 ? "person" : "people"}` + (total ? ` \u00b7 ${fmtMin(total)}` : "");
     txt.append(h, p);
     if (r.tags.length) {
       const t = document.createElement("p");
@@ -238,12 +251,21 @@ function showEditor(r) {
   $("servings").value = r.servings;
   renderFav();
   renderTags();
+  $("prepTime").value = r.prepTime || "";
+  $("cookTime").value = r.cookTime || "";
+  $("notes").value = r.notes || "";
+  requestAnimationFrame(() => autosize($("notes")));
   renderPhoto();
   renderList($("ingredients"), r.ingredients, ingredientRow, ingEmpty);
   renderList($("steps"), r.steps, stepRow, stepEmpty);
 }
 
 $("title").addEventListener("input", (e) => { current.title = e.target.value; save(); });
+
+$("prepTime").addEventListener("input", (e) => { current.prepTime = minutes(e.target.value); save(); });
+$("cookTime").addEventListener("input", (e) => { current.cookTime = minutes(e.target.value); save(); });
+$("notes").addEventListener("input", (e) => { current.notes = e.target.value; autosize(e.target); save(); });
+$("cookBtn").addEventListener("click", () => { location.hash = "#/r/" + current.id + "/cook"; });
 
 function renderFav() {
   const b = $("favBtn");
@@ -384,6 +406,8 @@ function sanitizeImported(data) {
     servings: servings >= 1 ? servings : 2,
     ingredients, steps,
     tags: cleanTags(r.tags),
+    prepTime: minutes(r.prepTime), cookTime: minutes(r.cookTime),
+    notes: str(r.notes).slice(0, 5000),
     favorite: r.favorite === true ? true : undefined, // undefined = file says nothing, keep my own star
     // the sender's edit time, so we can tell which copy is newer
     updated: Number.isFinite(r.updated) ? r.updated : Date.now(),
@@ -776,5 +800,289 @@ function sync() {
     li.classList.toggle("blank", ingEmpty(current.ingredients[i]));
   });
 }
+
+/* ---------- cooking mode ---------- */
+const COOK_KEY = "diary.cook.v1";   // { recipeId: { ing: [indexes], steps: [indexes] } }
+const TIMER_KEY = "diary.timers.v1"; // [ { id, label, end } ]
+let cooking = null;
+
+function readJSON(key, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(key)); if (v && typeof v === "object") return v; } catch {}
+  return fallback;
+}
+let cookState = readJSON(COOK_KEY, {});
+function saveCook() { try { localStorage.setItem(COOK_KEY, JSON.stringify(cookState)); } catch {} }
+
+const ingText = (i) => [i.qty, (i.unit || "").toLowerCase(), i.name].map((x) => (x || "").trim()).filter(Boolean).join(" ");
+
+function showCook(r) {
+  current = null; cooking = r;
+  $("cookView").hidden = false;
+  $("listView").hidden = true;
+  $("editView").hidden = true;
+  $("timerForm").hidden = true;
+  document.title = (r.title.trim() || "Recipe") + " - Diary";
+  window.scrollTo(0, 0);
+
+  $("cookBack").href = "#/r/" + r.id;
+  $("cookTitle").textContent = r.title.trim() || "Untitled dish";
+  const meta = [];
+  if (r.prepTime) meta.push("Prep " + fmtMin(r.prepTime));
+  if (r.cookTime) meta.push("Cook " + fmtMin(r.cookTime));
+  meta.push(`For ${r.servings} ${r.servings === 1 ? "person" : "people"}`);
+  $("cookMeta").textContent = meta.join(" \u00b7 ");
+
+  const ingList = $("cookIngredients");
+  ingList.innerHTML = "";
+  r.ingredients.forEach((it, idx) => {
+    if (ingEmpty(it)) return;
+    const li = document.createElement("li");
+    li._idx = idx;
+    const label = document.createElement("label");
+    label.className = "check-row";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.addEventListener("change", () => toggleCook("ing", idx));
+    const span = document.createElement("span");
+    span.textContent = ingText(it);
+    label.append(cb, span);
+    li.append(label);
+    ingList.append(li);
+  });
+  $("cookIngredientsBox").hidden = !ingList.children.length;
+
+  const stepList = $("cookSteps");
+  stepList.innerHTML = "";
+  let n = 0;
+  r.steps.forEach((st, idx) => {
+    if (stepEmpty(st)) return;
+    n++;
+    const li = document.createElement("li");
+    li._idx = idx;
+    li.className = "cook-step";
+    li.tabIndex = 0;
+    li.setAttribute("role", "checkbox");
+    const num = Object.assign(document.createElement("span"), { className: "num", textContent: n });
+    const body = document.createElement("div");
+    body.className = "step-body";
+    const text = Object.assign(document.createElement("p"), { className: "step-text", textContent: st.text });
+    body.append(text);
+    const found = findTimers(st.text);
+    if (found.length) {
+      const row = document.createElement("div");
+      row.className = "step-timers";
+      found.forEach((t) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "chip timer-chip";
+        b.textContent = "\u23f1 " + t.label;
+        b.addEventListener("click", (e) => { e.stopPropagation(); startTimer(`Step ${n0(li)} \u00b7 ${t.label}`, t.secs); });
+        row.append(b);
+      });
+      body.append(row);
+    }
+    li.append(num, body);
+    li.addEventListener("click", () => toggleCook("steps", idx));
+    li.addEventListener("keydown", (e) => {
+      if (e.target === li && (e.key === " " || e.key === "Enter")) { e.preventDefault(); toggleCook("steps", idx); }
+    });
+    li.addEventListener("contextmenu", (e) => e.preventDefault());
+    stepList.append(li);
+  });
+  $("cookStepsBox").hidden = !stepList.children.length;
+  $("cookNotes").textContent = r.notes || "";
+  $("cookNotesBox").hidden = !(r.notes || "").trim();
+  $("cookEmpty").hidden = !!(ingList.children.length || stepList.children.length);
+
+  updateCook(false);
+  renderTimers();
+  keepAwake(true);
+}
+const n0 = (li) => li.querySelector(".num").textContent;
+
+function toggleCook(kind, idx) {
+  const st = (cookState[cooking.id] ||= { ing: [], steps: [] });
+  const at = st[kind].indexOf(idx);
+  if (at < 0) st[kind].push(idx); else st[kind].splice(at, 1);
+  saveCook();
+  updateCook(at < 0 && kind === "steps");
+}
+
+function updateCook(scroll) {
+  const st = cookState[cooking.id] || { ing: [], steps: [] };
+  [...$("cookIngredients").children].forEach((li) => {
+    const on = st.ing.includes(li._idx);
+    li.querySelector("input").checked = on;
+    li.classList.toggle("done", on);
+  });
+  const steps = [...$("cookSteps").children];
+  let firstOpen = -1, done = 0;
+  steps.forEach((li, k) => {
+    const on = st.steps.includes(li._idx);
+    li.classList.toggle("done", on);
+    li.setAttribute("aria-checked", on);
+    if (on) done++; else if (firstOpen < 0) firstOpen = k;
+  });
+  steps.forEach((li, k) => li.classList.toggle("current", k === firstOpen));
+  $("cookProgress").textContent = steps.length ? `${done} of ${steps.length} done` : "";
+  $("cookDone").hidden = !(steps.length && done === steps.length);
+  if (scroll && firstOpen >= 0) steps[firstOpen].scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function resetCook() { delete cookState[cooking.id]; saveCook(); updateCook(false); }
+$("cookReset").addEventListener("click", resetCook);
+$("cookFinish").addEventListener("click", () => { resetCook(); location.hash = "#/"; });
+
+function leaveCook() {
+  if (!cooking) return;
+  cooking = null;
+  keepAwake(false);
+}
+
+/* keep the screen on while cooking */
+let wake = null;
+async function keepAwake(on) {
+  try {
+    if (on) {
+      if (!wake && navigator.wakeLock) {
+        wake = await navigator.wakeLock.request("screen");
+        wake.addEventListener("release", () => { wake = null; });
+      }
+    } else if (wake) { const w = wake; wake = null; await w.release(); }
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (cooking) keepAwake(true); // the browser drops the lock whenever the page is hidden
+  onTick();
+});
+
+/* ---------- timers ---------- */
+// "20 min", "1 hour 30 minutes", "1h30", "10-15 minutes" (a range uses the longer time), "45 seconds"
+function findTimers(text) {
+  const re = /(\d+(?:[.,]\d+)?)(?:\s*(?:-|\u2013|to)\s*(\d+(?:[.,]\d+)?))?\s*(hours?|hrs?|h|minutes?|mins?|seconds?|secs?)(?![a-z])(?:(\d{1,2})(?!\d)|\s*(?:and\s*)?(\d+)\s*(?:minutes?|mins?)(?![a-z]))?/gi;
+  const out = [];
+  let m;
+  while ((m = re.exec(text))) {
+    const num = Number((m[2] || m[1]).replace(",", "."));
+    const unit = m[3].toLowerCase();
+    let secs;
+    if (unit[0] === "h") secs = num * 3600 + Number(m[4] || m[5] || 0) * 60;
+    else if (unit[0] === "m") secs = num * 60;
+    else secs = num;
+    secs = Math.round(secs);
+    if (secs > 0 && secs <= 48 * 3600) out.push({ label: m[0].trim().replace(/\s+/g, " "), secs });
+  }
+  return out;
+}
+
+let timers = (Array.isArray(readJSON(TIMER_KEY, [])) ? readJSON(TIMER_KEY, []) : [])
+  .filter((t) => t && typeof t.end === "number" && Date.now() - t.end < 3600e3); // forget timers that ended over an hour ago
+let tickHandle = null;
+let ringing = [];
+let beepHandle = null;
+let audioCtx = null;
+
+function saveTimers() { try { localStorage.setItem(TIMER_KEY, JSON.stringify(timers)); } catch {} }
+
+function startTimer(label, secs) {
+  unlockAudio(); // must happen inside the tap so the alarm can sound later
+  timers.push({ id: uid(), label, end: Date.now() + secs * 1000 });
+  saveTimers(); ensureTick(); renderTimers();
+}
+
+function ensureTick() {
+  if (!tickHandle && timers.length) tickHandle = setInterval(onTick, 500);
+}
+
+function onTick() {
+  const now = Date.now();
+  const finished = timers.filter((t) => t.end <= now);
+  if (finished.length) {
+    timers = timers.filter((t) => t.end > now);
+    saveTimers();
+    ring(finished.map((t) => t.label));
+  }
+  renderTimers();
+  if (!timers.length && tickHandle) { clearInterval(tickHandle); tickHandle = null; }
+}
+
+function clock(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000)), p = (n) => String(n).padStart(2, "0");
+  const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+  return h ? `${h}:${p(m)}:${p(s)}` : `${m}:${p(s)}`;
+}
+
+function renderTimers() {
+  const bar = $("timerBar");
+  bar.hidden = !timers.length;
+  const ids = timers.map((t) => t.id).join();
+  if (bar.dataset.ids !== ids) { // only rebuild when timers come or go, so taps on the buttons aren't lost
+    bar.dataset.ids = ids;
+    bar.innerHTML = "";
+    timers.forEach((t) => {
+      const row = document.createElement("div");
+      row.className = "timer-row"; row.dataset.id = t.id;
+      const name = Object.assign(document.createElement("span"), { className: "timer-name", textContent: t.label });
+      const time = Object.assign(document.createElement("span"), { className: "timer-time" });
+      const x = document.createElement("button");
+      x.type = "button"; x.className = "icon-btn"; x.textContent = "\u00d7"; x.setAttribute("aria-label", "Cancel timer " + t.label);
+      x.addEventListener("click", () => { timers = timers.filter((y) => y.id !== t.id); saveTimers(); renderTimers(); });
+      row.append(name, time, x);
+      bar.append(row);
+    });
+  }
+  timers.forEach((t) => {
+    const el = bar.querySelector(`[data-id="${t.id}"] .timer-time`);
+    if (el) el.textContent = clock(t.end - Date.now());
+  });
+}
+
+$("timerToggle").addEventListener("click", () => {
+  $("timerForm").hidden = !$("timerForm").hidden;
+  if (!$("timerForm").hidden) $("timerMin").focus();
+});
+$("timerForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const min = Number($("timerMin").value.replace(",", "."));
+  if (!(min > 0)) return;
+  startTimer(`${min} min timer`, Math.round(min * 60));
+  $("timerMin").value = "";
+  $("timerForm").hidden = true;
+});
+
+/* alarm: sound + vibration + a dialog that stays until you stop it */
+function unlockAudio() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+  } catch {}
+}
+function beep() {
+  try {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = "sine"; o.frequency.value = 880; g.gain.value = 0.25;
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + 0.3);
+  } catch {}
+  if (navigator.vibrate) navigator.vibrate([250, 120, 250]);
+}
+function ring(labels) {
+  ringing.push(...labels);
+  const ul = $("timerMsg");
+  ul.innerHTML = "";
+  ringing.forEach((l) => { const li = document.createElement("li"); li.textContent = l; ul.append(li); });
+  if (!$("timerDialog").open) $("timerDialog").showModal();
+  if (!beepHandle) { beep(); beepHandle = setInterval(beep, 1500); }
+}
+function stopRinging() {
+  ringing = [];
+  clearInterval(beepHandle); beepHandle = null;
+  if (navigator.vibrate) navigator.vibrate(0);
+  if ($("timerDialog").open) $("timerDialog").close();
+}
+$("timerStop").addEventListener("click", stopRinging);
+$("timerDialog").addEventListener("cancel", stopRinging);
+
+ensureTick();
 
 route();

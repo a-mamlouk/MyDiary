@@ -18,6 +18,9 @@ A mini cooking app for saving your own recipes. It runs entirely in your browser
 - **Tags** – label recipes (dinner, dessert, vegetarian…) on the recipe page; type a tag and press Enter or comma. Existing tags are suggested.
 - **Favorites** – tap the star on a card or recipe page. Favorites are pinned to the top of the list.
 - **Full backup and restore** – **Back up all recipes** at the bottom of the list saves everything (including favorites) as one file; **Restore backup** brings it back, with a preview of what is new or updated.
+- **Prep and cook time, plus notes** – optional minutes for each, and a free-text notes box for tweaks. The list card shows the total time.
+- **Cooking mode** – tap **Start cooking** on a recipe: big text, tick off ingredients and steps as you go (the next step is highlighted and progress is remembered if you leave), and the screen stays on. Editing the recipe clears the ticks.
+- **Built-in timers** – times written in a step ("bake 20 minutes", "1h30", "10-15 min") become one-tap timer buttons; the **Timer** button starts a custom one. Several can run at once. When one ends, the app beeps, vibrates and shows a dialog until you stop it. Timers keep their end time, so they are still correct if you leave the screen — but the alarm only sounds while the app is open.
 - **Delete** a recipe from its page. Recipes that were created but left empty are discarded automatically.
 
 ## Usage

@@ -85,6 +85,16 @@
         <button class="btn" type="submit">Use</button>
       </form>
 
+      <div class="times">
+        <label>Prep time
+          <span class="time-field"><input id="prepTime" type="number" min="0" max="9999" inputmode="numeric" placeholder="0"> min</span>
+        </label>
+        <label>Cook time
+          <span class="time-field"><input id="cookTime" type="number" min="0" max="9999" inputmode="numeric" placeholder="0"> min</span>
+        </label>
+      </div>
+      <button id="cookBtn" class="btn cook-btn" type="button">Start cooking</button>
+
       <section>
         <div class="section-head">
           <h2>Ingredients</h2>
@@ -102,9 +112,54 @@
         <ol id="steps" class="rows"></ol>
       </section>
 
+      <section>
+        <h2>Notes</h2>
+        <textarea id="notes" rows="3" placeholder="Tips, tweaks, what to change next time..."></textarea>
+      </section>
+
       <button id="shareBtn" class="btn share" type="button">Share recipe</button>
       <button id="deleteBtn" class="btn danger" type="button">Delete recipe</button>
     </div>
+    <!-- COOKING MODE -->
+    <div id="cookView" hidden>
+      <header>
+        <a id="cookBack" class="back">&larr; Exit cooking</a>
+        <button id="timerToggle" class="btn ghost" type="button">Timer</button>
+      </header>
+      <form id="timerForm" class="link-form" hidden>
+        <input id="timerMin" type="number" min="0.1" step="any" max="9999" inputmode="decimal" placeholder="Minutes" required>
+        <button class="btn" type="submit">Start timer</button>
+      </form>
+      <h1 id="cookTitle" class="cook-title"></h1>
+      <p id="cookMeta" class="muted"></p>
+      <p id="cookEmpty" class="muted" hidden>This recipe has no ingredients or steps yet.</p>
+      <section id="cookIngredientsBox">
+        <h2>Ingredients</h2>
+        <ul id="cookIngredients" class="checklist"></ul>
+      </section>
+      <section id="cookStepsBox">
+        <div class="section-head">
+          <h2>Steps</h2>
+          <span id="cookProgress" class="muted"></span>
+        </div>
+        <ol id="cookSteps" class="checklist steps"></ol>
+      </section>
+      <p id="cookDone" class="cook-done" hidden>All done - enjoy your meal!</p>
+      <section id="cookNotesBox" hidden>
+        <h2>Notes</h2>
+        <p id="cookNotes" class="cook-notes"></p>
+      </section>
+      <div class="cook-actions">
+        <button id="cookReset" class="btn ghost" type="button">Uncheck all</button>
+        <button id="cookFinish" class="btn" type="button">Finish</button>
+      </div>
+      <div id="timerBar" class="timer-bar" hidden></div>
+    </div>
+    <dialog id="timerDialog" class="import-dialog timer-dialog">
+      <h2>Time's up!</h2>
+      <ul id="timerMsg" class="timer-msg"></ul>
+      <div class="dialog-actions"><button id="timerStop" class="btn" type="button">Stop</button></div>
+    </dialog>
     <dialog id="importDialog" class="import-dialog">
       <h2 id="importTitle">Import recipes</h2>
       <p class="muted hint">Choose what to import. Updates replace the recipe you already have.</p>
