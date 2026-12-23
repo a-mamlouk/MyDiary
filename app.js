@@ -228,12 +228,15 @@ function updateSelectUI() {
 
 $("deleteSelBtn").addEventListener("click", () => {
   const n = selected.size;
-  if (!n || !confirm(`Delete ${n} recipe${n === 1 ? "" : "s"}? This can't be undone.`)) return;
-  recipes = recipes.filter((r) => !selected.has(r.id));
-  selected.clear();
-  selecting = false;
-  localStorage.setItem(KEY, JSON.stringify(recipes));
-  showList();
+  if (!n) return;
+  withUndo(["recipes", "plan", "shop"], () => {
+    recipes = recipes.filter((r) => !selected.has(r.id));
+    selected.clear();
+    selecting = false;
+    localStorage.setItem(KEY, JSON.stringify(recipes));
+    showList();
+    return `Deleted ${n} recipe${n === 1 ? "" : "s"}`;
+  });
 });
 
 $("selectBtn").addEventListener("click", () => {
@@ -334,11 +337,14 @@ $("tagInput").addEventListener("input", (e) => {
 $("tagInput").addEventListener("change", addTagsFromInput); // also picks up datalist choices and blur
 
 $("deleteBtn").addEventListener("click", () => {
-  if (!confirm("Delete this recipe?")) return;
-  recipes = recipes.filter((r) => r !== current);
-  current = null;
-  localStorage.setItem(KEY, JSON.stringify(recipes));
-  location.hash = "#/";
+  withUndo(["recipes", "plan", "shop"], () => {
+    const name = current.title.trim() || "Untitled dish";
+    recipes = recipes.filter((r) => r !== current);
+    current = null;
+    localStorage.setItem(KEY, JSON.stringify(recipes));
+    location.hash = "#/";
+    return `Deleted "${name}"`;
+  });
 });
 
 /* ---------- share / import ---------- */
@@ -627,7 +633,14 @@ $("photoImg").addEventListener("error", () => {
     current.image = ""; renderPhoto(); save();
   }
 });
-$("removeImg").addEventListener("click", () => { current.image = ""; renderPhoto(); save(); });
+$("removeImg").addEventListener("click", () => {
+  const owner = current, prev = current.image;
+  current.image = ""; renderPhoto(); save();
+  toast("Picture removed", "", "", () => {
+    if (current !== owner) { toast("Too late to undo"); return; }
+    owner.image = prev; renderPhoto(); save();
+  });
+});
 
 /* ---------- auto-growing lists ---------- */
 function autosize(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; }
@@ -669,9 +682,16 @@ function deleteButton(label, onClick) {
 function removeItem(listEl, items, item, row, isEmpty) {
   const i = items.indexOf(item);
   if (i < 0) return;
+  const owner = current;
   items.splice(i, 1);
   save();
   renderList(listEl, items, row, isEmpty);
+  toast(row === stepRow ? "Step removed" : "Ingredient removed", "", "", () => {
+    if (current !== owner) { toast("Too late to undo"); return; }
+    items.splice(Math.min(i, items.length), 0, item);
+    save();
+    renderList(listEl, items, row, isEmpty);
+  });
 }
 
 const UNITS = ["Piece", "Gram", "Kilo", "Millilitre", "Litre", "Big spoon", "Coffee spoon", "Cup", "Pinch"];
@@ -1376,7 +1396,10 @@ function renderShop() {
     edit.setAttribute("aria-label", "Edit " + g.name);
     edit.innerHTML = EDIT_SVG;
     edit.addEventListener("click", () => openShopEdit(g));
-    const del = deleteButton("Remove " + g.name, () => { shop = shop.filter((l) => !g.lines.includes(l)); saveShop(); renderShop(); });
+    const del = deleteButton("Remove " + g.name, () => withUndo(["shop"], () => {
+      shop = shop.filter((l) => !g.lines.includes(l)); saveShop(); renderShop();
+      return `Removed ${g.name}`;
+    }));
     li.append(label, edit, del);
     ul.append(li);
   });
@@ -1437,16 +1460,22 @@ $("shopBought").addEventListener("click", () => {
   const done = shop.filter((l) => l.done);
   if (!done.length) return;
   const n = shopGroups().filter((g) => g.done).length;
-  done.forEach((l) => addToPantry({ name: l.name, qty: l.qty, unit: l.unit }));
-  shop = shop.filter((l) => !l.done);
-  savePantry(); saveShop(); renderShop();
-  toast(`Moved ${n} item${n === 1 ? "" : "s"} to storage`, "#/storage", "View storage");
+  withUndo(["shop", "pantry"], () => {
+    done.forEach((l) => addToPantry({ name: l.name, qty: l.qty, unit: l.unit }));
+    shop = shop.filter((l) => !l.done);
+    savePantry(); saveShop(); renderShop();
+    return [`Moved ${n} item${n === 1 ? "" : "s"} to storage`, "#/storage", "View"];
+  });
 });
-$("shopClearDone").addEventListener("click", () => { shop = shop.filter((i) => !i.done); saveShop(); renderShop(); });
-$("shopClearAll").addEventListener("click", () => {
-  if (!confirm("Remove everything from the shopping list?")) return;
+$("shopClearDone").addEventListener("click", () => withUndo(["shop"], () => {
+  const n = shopGroups().filter((g) => g.done).length;
+  shop = shop.filter((i) => !i.done); saveShop(); renderShop();
+  return `Cleared ${n} ticked item${n === 1 ? "" : "s"}`;
+}));
+$("shopClearAll").addEventListener("click", () => withUndo(["shop"], () => {
   shop = []; saveShop(); renderShop();
-});
+  return "Shopping list cleared";
+}));
 
 /* ---------- storage (what you have at home) ---------- */
 const PANTRY_KEY = "diary.storage.v1"; // [ { id, name, qty (number|null = "have some"), unit } ]
@@ -1503,7 +1532,10 @@ function renderStorage() {
     edit.setAttribute("aria-label", "Edit " + item.name);
     edit.innerHTML = EDIT_SVG;
     edit.addEventListener("click", () => openStorageEdit(item));
-    const del = deleteButton("Remove " + item.name, () => { pantry = pantry.filter((x) => x !== item); savePantry(); renderStorage(); });
+    const del = deleteButton("Remove " + item.name, () => withUndo(["pantry"], () => {
+      pantry = pantry.filter((x) => x !== item); savePantry(); renderStorage();
+      return `Removed ${item.name} from storage`;
+    }));
     li.append(box, edit, del);
     ul.append(li);
   });
@@ -1524,14 +1556,54 @@ $("pantryForm").addEventListener("submit", (e) => {
 
 /* ---------- toast ---------- */
 let toastTimer;
-function toast(msg, href = "", linkText = "") {
+// undo = optional function; the toast then shows an Undo button and stays a bit longer
+function toast(msg, href = "", linkText = "", undo = null) {
   const t = $("toast");
   t.innerHTML = "";
-  t.append(msg);
-  if (href) t.append(Object.assign(document.createElement("a"), { href, textContent: linkText }));
+  t.append(Object.assign(document.createElement("span"), { className: "toast-msg", textContent: msg }));
+  const actions = document.createElement("span");
+  actions.className = "toast-actions";
+  if (href) actions.append(Object.assign(document.createElement("a"), { href, textContent: linkText }));
+  if (undo) {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: "Undo" });
+    b.addEventListener("click", () => { t.hidden = true; clearTimeout(toastTimer); undo(); });
+    actions.append(b);
+  }
+  if (actions.children.length) t.append(actions);
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
+  toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 7000 : 3500);
+}
+
+/* ---------- undo for deletes ---------- */
+// Before a delete, the affected data is copied; Undo puts that copy back. Only the named stores are touched.
+const saveRecipes = () => { try { localStorage.setItem(KEY, JSON.stringify(recipes)); } catch {} };
+const STORES = {
+  recipes: { get: () => recipes, set: (v) => { recipes = v; }, save: saveRecipes },
+  shop: { get: () => shop, set: (v) => { shop = v; }, save: () => saveShop() },
+  plan: { get: () => plan, set: (v) => { plan = v; }, save: () => savePlan() },
+  pantry: { get: () => pantry, set: (v) => { pantry = v; }, save: () => savePantry() },
+};
+
+function refreshView() {
+  renderShopBadge();
+  if (!$("listView").hidden) showList();
+  else if (!$("planView").hidden) renderPlan();
+  else if (!$("shopView").hidden) renderShop();
+  else if (!$("storageView").hidden) renderStorage();
+  else route();
+}
+
+// action() does the delete and returns the message to show (or [message, link, link text])
+function withUndo(names, action) {
+  const snap = names.map((n) => [n, JSON.stringify(STORES[n].get())]);
+  const out = action();
+  const [msg, href = "", linkText = ""] = Array.isArray(out) ? out : [out];
+  toast(msg, href, linkText, () => {
+    snap.forEach(([n, json]) => STORES[n].set(JSON.parse(json)));
+    snap.forEach(([n]) => STORES[n].save());
+    refreshView();
+  });
 }
 
 /* ---------- meal planner ---------- */
@@ -1638,13 +1710,14 @@ $("planClear").addEventListener("click", () => {
   const entries = keys.flatMap((k) => plan[k]);
   if (!entries.length) return;
   const n = entries.length;
-  if (!confirm(`Remove ${n} meal${n === 1 ? "" : "s"} from this week's plan? Their ingredients come off the shopping list too (unless you already ticked them).`)) return;
-  let lines = 0;
-  entries.forEach((e) => { lines += removeEntryLines(e.id); });
-  keys.forEach((k) => delete plan[k]);
-  savePlan();
-  renderPlan();
-  toast(`Cleared ${n} meal${n === 1 ? "" : "s"}` + (lines ? ` and ${lines} item${lines === 1 ? "" : "s"} from your shopping list` : ""));
+  withUndo(["plan", "shop"], () => {
+    let lines = 0;
+    entries.forEach((e) => { lines += removeEntryLines(e.id); });
+    keys.forEach((k) => delete plan[k]);
+    savePlan();
+    renderPlan();
+    return `Cleared ${n} meal${n === 1 ? "" : "s"}` + (lines ? ` and ${lines} item${lines === 1 ? "" : "s"} from your shopping list` : "");
+  });
 });
 
 function renderPlan() {
@@ -1680,13 +1753,14 @@ function renderPlan() {
       top.className = "plan-meal-top";
       const badge = Object.assign(document.createElement("span"), { className: "badge slot-" + e.slot, textContent: SLOTS.find((x) => x[0] === e.slot)[1] });
       const a = Object.assign(document.createElement("a"), { href: "#/r/" + r.id, textContent: recipeTitle(r) });
-      const del = deleteButton("Remove from plan", () => {
+      const del = deleteButton("Remove from plan", () => withUndo(["plan", "shop"], () => {
         plan[key] = plan[key].filter((x) => x !== e);
         if (!plan[key].length) delete plan[key];
-        savePlan(); renderPlan();
+        savePlan();
         const n = removeEntryLines(e.id);
-        if (n) toast(`Removed ${n} item${n === 1 ? "" : "s"} from your shopping list`);
-      });
+        renderPlan();
+        return "Meal removed" + (n ? ` and ${n} item${n === 1 ? "" : "s"} taken off your shopping list` : "");
+      }));
       const check = document.createElement("button");
       check.type = "button"; check.className = "cooked-check";
       check.textContent = "\u2713";
@@ -1804,6 +1878,54 @@ $("pickCancel").addEventListener("click", () => $("pickDialog").close());
 
 renderShopBadge();
 
+/* ---------- theme (auto follows the phone's dark mode) ---------- */
+const THEME_KEY = "diary.theme.v1";
+const THEME_NAMES = { auto: "Auto", light: "Light", dark: "Dark" };
+let theme = localStorage.getItem(THEME_KEY);
+if (!THEME_NAMES[theme]) theme = "auto";
+const darkMq = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+function applyTheme() {
+  if (theme === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+  const dark = theme === "dark" || (theme === "auto" && darkMq && darkMq.matches);
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#181513" : "#d9622b";
+  $("themeBtn").textContent = "Theme: " + THEME_NAMES[theme];
+}
+$("themeBtn").addEventListener("click", () => {
+  theme = theme === "auto" ? "light" : theme === "light" ? "dark" : "auto";
+  try { localStorage.setItem(THEME_KEY, theme); } catch {}
+  applyTheme();
+});
+if (darkMq) (darkMq.addEventListener ? darkMq.addEventListener("change", applyTheme) : darkMq.addListener(applyTheme));
+applyTheme();
+
+/* ---------- installable web app (PWA) ---------- */
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  $("installBtn").hidden = false;
+});
+$("installBtn").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  $("installBtn").hidden = true;
+});
+window.addEventListener("appinstalled", () => { $("installBtn").hidden = true; });
+
+// Offline support. Not needed inside the Android app (its files are already on the phone).
+const inAndroidApp = (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) || /; wv\)/.test(navigator.userAgent);
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !inAndroidApp) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
 ensureTick();
 
 route();
+
+/* ---------- one-time thank-you ---------- */
+const THANKS_KEY = "diary.thanks.v1";
+$("thanksDialog").addEventListener("close", () => { try { localStorage.setItem(THANKS_KEY, "1"); } catch {} });
+$("thanksClose").addEventListener("click", () => $("thanksDialog").close());
+if (!localStorage.getItem(THANKS_KEY)) $("thanksDialog").showModal();

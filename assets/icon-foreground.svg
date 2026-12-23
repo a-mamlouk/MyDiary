@@ -22,6 +22,14 @@
   <g transform="translate(0 -30)">
   <use href="#hat" fill="#5B2A12" stroke="#5B2A12" stroke-width="32" stroke-linejoin="round"/>
   <use href="#hat" fill="#FFFFFF"/>
+  <!-- red chili pepper in the middle of the hat -->
+  <g transform="translate(510 428) rotate(114) scale(1)" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M -26 -52 C 0 -62 30 -52 36 -24 C 42 10 20 52 -34 82 C -14 48 -20 20 -30 -4 C -38 -20 -38 -40 -26 -52 Z" fill="#D7261E" stroke="#5B2A12" stroke-width="12"/>
+    <path d="M 14 -34 C 22 -18 22 4 14 24" fill="none" stroke="#FF8A7A" stroke-width="9" opacity=".85"/>
+    <path d="M -34 -54 C -26 -70 -6 -72 8 -62 C 4 -50 -16 -44 -34 -54 Z" fill="#3E9B3E" stroke="#5B2A12" stroke-width="10"/>
+    <path d="M -8 -64 C -6 -80 4 -90 18 -90" fill="none" stroke="#5B2A12" stroke-width="22"/>
+    <path d="M -8 -64 C -6 -80 4 -90 18 -90" fill="none" stroke="#3E9B3E" stroke-width="10"/>
+  </g>
   <line x1="410" y1="506" x2="614" y2="506" stroke="#5B2A12" stroke-width="12" stroke-linecap="round"/>
   </g>
 </g>

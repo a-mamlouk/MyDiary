@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#d9622b">
   <title>Diary</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <script>try { var t = localStorage.getItem("diary.theme.v1"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -43,6 +47,8 @@
           Restore backup
           <input id="restoreFile" type="file" accept=".json,application/json" multiple hidden>
         </label>
+        <button id="themeBtn" class="btn ghost" type="button">Theme: Auto</button>
+        <button id="installBtn" class="btn ghost" type="button" hidden>Install app</button>
       </div>
       <button id="newBtn" class="btn fab" type="button">+ New recipe</button>
       <div id="selectBar" class="select-bar" hidden>
@@ -200,6 +206,14 @@
           <button class="btn" type="submit">Save</button>
         </div>
       </form>
+    </dialog>
+    <!-- shown once, the first time the app opens -->
+    <dialog id="thanksDialog" class="import-dialog thanks-dialog">
+      <div class="thanks-heart" aria-hidden="true">&hearts;</div>
+      <h2>Thank you, Chayma</h2>
+      <p>For giving me the idea for this app.<br>It wouldn't exist without you.</p>
+      <p>- Anas -</p>
+      <div class="dialog-actions"><button id="thanksClose" class="btn" type="button">Close</button></div>
     </dialog>
     <div id="toast" class="toast" role="status" hidden></div>
 

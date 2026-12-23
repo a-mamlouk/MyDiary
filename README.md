@@ -26,6 +26,9 @@ A mini cooking app for saving your own recipes. It runs entirely in your browser
 - **Storage** – the **Storage** tab is what you have at home: add items by hand, or let **I bought these** fill it (the same item and unit stack, 500 g + 300 g = 800 g). Under each item you see how much the planned meals will use and a warning if that is more than you have.
 - **Stock-aware planning** – when you plan a meal (or tap **Add to shopping list** / **Put on shopping list**), only what storage can't cover goes on the shopping list; the toast says how many ingredients were already in storage. Storage is shared: what other planned meals (today or later, not cooked yet) will use is not counted as available, so two meals that need the same couscous can't both claim your last one. Changing a meal's number of people re-checks storage.
 - **Planner ↔ shopping list** – by default, planning a meal (today or later) adds its ingredients to the shopping list, and planning it twice stacks them (2 couscous meals → 2 couscous). Removing a meal from the plan takes its ingredients off the list again, unless you already ticked them as bought. Tick the circle on a meal to mark it **cooked**: its ingredients were used, so they are taken out of storage (as much as you had), its lines come off the shopping list, and the meal is crossed out. Untick it to undo: what was used goes back to storage (tap **Put on shopping list** to re-check what you need to buy). **Clear this week's meals** removes the whole displayed week and takes those ingredients off the list too. You can switch this off with the checkbox on the planner; **Add this week's meals to the list** then adds them on demand (it never adds the same meal twice). Each planned meal has its own **number of people** (set it when you add the meal, or with the − / + on the meal): the shopping quantities scale with it, and lines you removed by hand stay removed. **Update shopping list** on a meal puts its ingredients back (replacing the ones not bought yet).
+- **Undo** – deleting anything (a recipe, ingredient, step, picture, meal, shopping or storage item, clearing the list or the week) shows an **Undo** button for a few seconds instead of asking "are you sure?". Undo only puts back what that delete removed.
+- **Dark mode** – the **Theme** button at the bottom of the recipe list cycles Auto (follows your phone) / Light / Dark.
+- **Offline / installable (PWA)** – when the app is served from a website, it works offline after the first visit and can be installed to the home screen (**Install app** button, or the browser's menu). Pictures added by link still need internet.
 - **Delete** a recipe from its page. Recipes that were created but left empty are discarded automatically.
 
 ## Usage
@@ -36,6 +39,16 @@ No installation needed. Either:
 - Serve the folder with any static server, e.g. `python -m http.server` and visit `http://localhost:8000`.
 
 To use it on your phone, serve it from your computer and open `http://<your-computer-ip>:8000` on the same Wi-Fi network.
+
+## Use it as an installable web app (PWA)
+
+The Android app doesn't need this (its files are already on the phone). To use Diary as a web app on any device:
+
+1. Run `npm run prepare-web` – this creates the `www/` folder (app files, `manifest.webmanifest`, `sw.js` with the version stamped in, icons).
+2. Upload the **contents of `www/`** to any static HTTPS host (GitHub Pages, Netlify, ...). Service workers only run on `https://` (or `localhost`).
+3. Open the address on your phone, then use **Install app** / "Add to Home screen". After the first visit it opens offline. A new release (new version in `version.json`) is picked up the next time you open it online.
+
+Your recipes stay in that browser's local storage, separate from the Android app's data – use **Back up all recipes** / **Restore backup** to move them between the two.
 
 ## Data & storage
 
@@ -52,4 +65,5 @@ To use it on your phone, serve it from your computer and open `http://<your-comp
 | --- | --- |
 | `index.html` | Page markup for the list and editor screens |
 | `style.css` | Styling |
-| `app.js` | Storage, routing (`#/` and `#/r/<id>`), scaling, image handling |
+| `app.js` | Storage, routing (`#/`, `#/r/<id>`, `#/plan`, `#/shop`, `#/storage`), scaling, image handling |
+| `manifest.webmanifest`, `sw.js`, `icons/` | PWA: install info, offline cache, app icons (`node scripts/make-pwa-icons.js` re-creates the icons) |
