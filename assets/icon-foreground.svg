@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <g id="hat">
+      <circle cx="400" cy="420" r="90"/>
+      <circle cx="512" cy="370" r="110"/>
+      <circle cx="624" cy="420" r="90"/>
+      <rect x="410" y="420" width="204" height="166" rx="10"/>
+    </g>
+  </defs>
+  <g transform="translate(512 512) scale(1.2) translate(-512 -515)">
+  <!-- recipe card -->
+  <rect x="322" y="520" width="380" height="250" rx="34" fill="#FFF4E0" stroke="#5B2A12" stroke-width="16"/>
+  <g stroke="#D9622B" stroke-width="18" stroke-linecap="round">
+    <line x1="410" y1="610" x2="650" y2="610"/>
+    <line x1="410" y1="665" x2="650" y2="665"/>
+    <line x1="410" y1="720" x2="590" y2="720"/>
+  </g>
+  <g fill="#5B2A12">
+    <circle cx="368" cy="610" r="10"/><circle cx="368" cy="665" r="10"/><circle cx="368" cy="720" r="10"/>
+  </g>
+  <!-- chef hat: outline pass, then fill pass for a clean union -->
+  <g transform="translate(0 -30)">
+  <use href="#hat" fill="#5B2A12" stroke="#5B2A12" stroke-width="32" stroke-linejoin="round"/>
+  <use href="#hat" fill="#FFFFFF"/>
+  <line x1="410" y1="506" x2="614" y2="506" stroke="#5B2A12" stroke-width="12" stroke-linecap="round"/>
+  </g>
+</g>
+</svg>
