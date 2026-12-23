@@ -62,11 +62,20 @@ function save(touch = true) {
 let current = null;
 
 function route() {
-  const m = location.hash.match(/^#\/r\/(\w+)(\/cook)?/);
+  const h = location.hash;
+  const m = h.match(/^#\/r\/(\w+)(\/cook)?/);
   const r = m && recipes.find((x) => x.id === m[1]);
-  $("cookView").hidden = true;
+  ["listView", "editView", "cookView", "planView", "shopView"].forEach((id) => { $(id).hidden = true; });
+  // the three top-level screens share the tab bar
+  const tab = r ? null : h === "#/plan" ? "plan" : h === "#/shop" ? "shop" : "list";
+  $("tabs").hidden = !tab;
+  $("tabs").querySelectorAll("a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   if (!(r && m[2])) leaveCook();
-  if (r && m[2]) showCook(r); else if (r) showEditor(r); else showList();
+  if (r && m[2]) showCook(r);
+  else if (r) showEditor(r);
+  else if (tab === "plan") showPlan();
+  else if (tab === "shop") showShop();
+  else showList();
 }
 window.addEventListener("hashchange", route);
 
@@ -265,6 +274,10 @@ $("title").addEventListener("input", (e) => { current.title = e.target.value; sa
 $("prepTime").addEventListener("input", (e) => { current.prepTime = minutes(e.target.value); save(); });
 $("cookTime").addEventListener("input", (e) => { current.cookTime = minutes(e.target.value); save(); });
 $("notes").addEventListener("input", (e) => { current.notes = e.target.value; autosize(e.target); save(); });
+$("shopBtn").addEventListener("click", () => {
+  const n = addRecipeToShop(current);
+  toast(n ? `Added ${n} ingredient${n === 1 ? "" : "s"} to your shopping list` : "This recipe has no ingredients yet", n ? "#/shop" : "", "View list");
+});
 $("cookBtn").addEventListener("click", () => { location.hash = "#/r/" + current.id + "/cook"; });
 
 function renderFav() {
@@ -429,17 +442,22 @@ $("restoreFile").addEventListener("change", (e) => {
 // A backup is the normal bundle format with every recipe (and your stars), so restoring is just an import.
 $("backupBtn").addEventListener("click", () => {
   if (!recipes.length) return;
-  const json = JSON.stringify({ format: BUNDLE_FORMAT, version: 1, backup: true, recipes: recipes.map((r) => exportable(r, true)) }, null, 2);
+  const json = JSON.stringify({ format: BUNDLE_FORMAT, version: 1, backup: true, recipes: recipes.map((r) => exportable(r, true)), plan, shopping: shop }, null, 2);
   const n = recipes.length;
   shareFile(new File([json], `diary-backup-${n}-recipes_${stamp()}.diary.json`, { type: "application/json" }), `Diary backup (${n} recipe${n === 1 ? "" : "s"})`);
 });
 
 async function importFiles(files, title) {
   const candidates = [];
+  const extras = { plan: [], shop: [] }; // meal plan + shopping list that came inside a backup
   let failed = 0;
   for (const f of files) {
     try {
       const data = JSON.parse(await f.text());
+      if (data && data.format === BUNDLE_FORMAT) {
+        extras.plan.push(sanitizePlan(data.plan));
+        extras.shop.push(...sanitizeShop(data.shopping));
+      }
       const items = data && data.format === BUNDLE_FORMAT && Array.isArray(data.recipes)
         ? data.recipes.map((recipe) => sanitizeImported({ format: FORMAT, recipe }))
         : [sanitizeImported(data)];
@@ -449,7 +467,7 @@ async function importFiles(files, title) {
     } catch { failed++; }
   }
   if (failed) alert(failed === files.length ? "That file isn't a Diary recipe." : `${failed} file(s) weren't valid Diary recipes and were skipped.`);
-  if (candidates.length) openImportPreview(candidates, title);
+  if (candidates.length) openImportPreview(candidates, title, extras);
 }
 
 /* ---------- import preview ---------- */
@@ -461,7 +479,7 @@ function importStatus(item) {
 }
 const STATUS_LABEL = { new: "New", update: "Update", same: "Already up to date" };
 
-function openImportPreview(candidates, title = "Import recipes") {
+function openImportPreview(candidates, title = "Import recipes", extras = null) {
   const dlg = $("importDialog");
   $("importTitle").textContent = title;
   const list = $("importList");
@@ -511,6 +529,7 @@ function openImportPreview(candidates, title = "Import recipes") {
       if (i < 0) { item.favorite = item.favorite === true; recipes.push(item); added++; }
       else { item.favorite = item.favorite ?? recipes[i].favorite ?? false; recipes[i] = item; replaced++; } // explicit choice, so even "already up to date" overwrites
     });
+    if (extras) applyExtras(extras);
     dlg.close();
     try { localStorage.setItem(KEY, JSON.stringify(recipes)); } catch {
       alert("Storage is full - delete a recipe and try again.");
@@ -1082,6 +1101,330 @@ function stopRinging() {
 }
 $("timerStop").addEventListener("click", stopRinging);
 $("timerDialog").addEventListener("cancel", stopRinging);
+
+
+/* ---------- shopping list ---------- */
+const SHOP_KEY = "diary.shop.v1"; // [ { id, name, qty (number|null), unit, done, sources: [recipe titles] } ]
+const PLAN_KEY = "diary.plan.v1"; // { "2026-12-23": [ { id, rid (recipe id), slot } ] }
+const SLOTS = [["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snack", "Snack"]];
+
+const str1 = (v, max) => (typeof v === "string" ? v : "").trim().slice(0, max);
+function sanitizeShop(list) {
+  return (Array.isArray(list) ? list : []).map((i) => i && ({
+    id: /^\w{1,32}$/.test(i.id) ? i.id : uid(),
+    name: str1(i.name, 100),
+    qty: typeof i.qty === "number" && i.qty > 0 && isFinite(i.qty) ? i.qty : null,
+    unit: str1(i.unit, 20),
+    done: i.done === true,
+    sources: (Array.isArray(i.sources) ? i.sources : []).map((x) => str1(x, 60)).filter(Boolean).slice(0, 12),
+  })).filter((i) => i && i.name);
+}
+function sanitizePlan(obj) {
+  const out = {};
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return out;
+  for (const [date, list] of Object.entries(obj)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Array.isArray(list)) continue;
+    const ok = list
+      .filter((e) => e && /^\w{1,32}$/.test(e.id) && /^\w{1,32}$/.test(e.rid) && SLOTS.some((x) => x[0] === e.slot))
+      .map((e) => ({ id: e.id, rid: e.rid, slot: e.slot }));
+    if (ok.length) out[date] = ok;
+  }
+  return out;
+}
+
+let shop = sanitizeShop(readJSON(SHOP_KEY, []));
+let plan = sanitizePlan(readJSON(PLAN_KEY, {}));
+function saveShop() { try { localStorage.setItem(SHOP_KEY, JSON.stringify(shop)); } catch { alert("Storage is full."); } renderShopBadge(); }
+function savePlan() { try { localStorage.setItem(PLAN_KEY, JSON.stringify(plan)); } catch { alert("Storage is full."); } }
+
+// a restore adds whatever the backup has that you don't (matched by id), and never removes anything
+function applyExtras(extras) {
+  const haveShop = new Set(shop.map((i) => i.id));
+  extras.shop.forEach((i) => { if (!haveShop.has(i.id)) { shop.push(i); haveShop.add(i.id); } });
+  const haveEntry = new Set(Object.values(plan).flat().map((e) => e.id));
+  extras.plan.forEach((p) => Object.entries(p).forEach(([date, list]) => list.forEach((e) => {
+    if (haveEntry.has(e.id)) return;
+    haveEntry.add(e.id);
+    (plan[date] ||= []).push(e);
+  })));
+  saveShop(); savePlan();
+}
+
+/* units: "200 g", "1 kilo", "2 Big spoon" ... are understood so duplicates can be added together */
+const UNIT_ALIASES = {
+  g: ["g", "gr", "gram", "grams", "gramme", "grammes"],
+  kg: ["kg", "kilo", "kilos", "kilogram", "kilograms"],
+  ml: ["ml", "millilitre", "millilitres", "milliliter", "milliliters"],
+  l: ["l", "litre", "litres", "liter", "liters"],
+  tbsp: ["tbsp", "tbs", "tablespoon", "tablespoons", "big spoon", "big spoons"],
+  tsp: ["tsp", "teaspoon", "teaspoons", "coffee spoon", "coffee spoons"],
+  cup: ["cup", "cups"],
+  pinch: ["pinch", "pinches"],
+  "": ["piece", "pieces", "pc", "pcs"],
+};
+const UNIT_LOOKUP = {};
+Object.entries(UNIT_ALIASES).forEach(([k, list]) => list.forEach((a) => { UNIT_LOOKUP[a] = k; }));
+const canonUnit = (u) => { const x = (u || "").trim().toLowerCase().replace(/\.$/, ""); return x in UNIT_LOOKUP ? UNIT_LOOKUP[x] : x; };
+const TO_BASE = { kg: ["g", 1000], l: ["ml", 1000] };
+const UNIT_SHOW = { tbsp: "big spoon", tsp: "coffee spoon" };
+
+function ingredientToEntry(i) {
+  const name = (i.name || "").trim();
+  if (!name) return null;
+  const p = parseQty(i.qty || "");
+  let unit = canonUnit((i.unit || "").trim() || p.rest.trim());
+  let qty = p.num != null && p.num > 0 ? p.num : null;
+  if (qty == null) unit = "";
+  if (qty != null && TO_BASE[unit]) { qty *= TO_BASE[unit][1]; unit = TO_BASE[unit][0]; }
+  return { name, qty, unit };
+}
+
+// "2 l milk", "3 eggs", "bread"
+function parseManual(text) {
+  const p = parseQty(text);
+  if (p.num == null || !(p.num > 0)) return { name: text.trim(), qty: null, unit: "" };
+  const words = p.rest.trim().split(/\s+/).filter(Boolean);
+  let unit = "";
+  if (words.length > 1) {
+    const two = words.slice(0, 2).join(" ").toLowerCase();
+    if (two in UNIT_LOOKUP && UNIT_LOOKUP[two]) { unit = UNIT_LOOKUP[two]; words.splice(0, 2); }
+    else if (words[0].toLowerCase() in UNIT_LOOKUP && UNIT_LOOKUP[words[0].toLowerCase()]) { unit = UNIT_LOOKUP[words[0].toLowerCase()]; words.shift(); }
+  }
+  let qty = p.num;
+  if (TO_BASE[unit]) { qty *= TO_BASE[unit][1]; unit = TO_BASE[unit][0]; }
+  return { name: words.join(" ") || text.trim(), qty, unit };
+}
+
+// merges into an unticked line with the same name + unit; a ticked line means "already bought", so that starts a new one
+function addToShop(entries, source) {
+  let count = 0;
+  entries.forEach((e) => {
+    if (!e || !e.name) return;
+    count++;
+    const same = shop.find((x) => !x.done && x.unit === e.unit && x.name.toLowerCase() === e.name.toLowerCase());
+    if (same) {
+      if (e.qty != null) same.qty = (same.qty || 0) + e.qty;
+      if (source && !same.sources.includes(source)) same.sources.push(source);
+    } else {
+      shop.push({ id: uid(), name: e.name, qty: e.qty, unit: e.unit, done: false, sources: source ? [source] : [] });
+    }
+  });
+  if (count) saveShop();
+  return count;
+}
+const addRecipeToShop = (r) => addToShop(r.ingredients.map(ingredientToEntry), r.title.trim() || "Untitled dish");
+
+function shopText(i) {
+  let qty = i.qty, unit = i.unit;
+  if (qty != null && qty >= 1000 && unit === "g") { qty /= 1000; unit = "kg"; }
+  if (qty != null && qty >= 1000 && unit === "ml") { qty /= 1000; unit = "l"; }
+  return [qty != null ? formatNum(qty) : "", UNIT_SHOW[unit] || unit, i.name].filter(Boolean).join(" ");
+}
+
+function renderShopBadge() {
+  const n = shop.filter((i) => !i.done).length;
+  $("shopCount").textContent = n || "";
+  $("shopCount").hidden = !n;
+}
+
+function showShop() {
+  $("shopView").hidden = false;
+  document.title = "Shopping list - Diary";
+  window.scrollTo(0, 0);
+  renderShop();
+}
+
+function renderShop() {
+  const ul = $("shopList");
+  ul.innerHTML = "";
+  const items = [...shop.filter((i) => !i.done), ...shop.filter((i) => i.done)]; // ticked ones sink to the bottom
+  items.forEach((i) => {
+    const li = document.createElement("li");
+    li.className = "shop-row";
+    li.classList.toggle("done", i.done);
+    const label = document.createElement("label");
+    label.className = "check-row";
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = i.done;
+    cb.addEventListener("change", () => { i.done = cb.checked; saveShop(); renderShop(); });
+    const txt = document.createElement("span");
+    txt.className = "shop-text";
+    const main = document.createElement("span");
+    main.textContent = shopText(i);
+    txt.append(main);
+    if (i.sources.length) {
+      const src = document.createElement("small");
+      src.textContent = i.sources.join(", ");
+      txt.append(src);
+    }
+    label.append(cb, txt);
+    const del = deleteButton("Remove " + i.name, () => { shop = shop.filter((x) => x !== i); saveShop(); renderShop(); });
+    li.append(label, del);
+    ul.append(li);
+  });
+  $("shopEmpty").hidden = shop.length > 0;
+  $("shopClearDone").hidden = !shop.some((i) => i.done);
+  $("shopClearAll").hidden = shop.length === 0;
+  renderShopBadge();
+}
+
+$("shopForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("shopInput").value.trim();
+  if (!text) return;
+  addToShop([parseManual(text)], "");
+  $("shopInput").value = "";
+  renderShop();
+});
+$("shopClearDone").addEventListener("click", () => { shop = shop.filter((i) => !i.done); saveShop(); renderShop(); });
+$("shopClearAll").addEventListener("click", () => {
+  if (!confirm("Remove everything from the shopping list?")) return;
+  shop = []; saveShop(); renderShop();
+});
+
+/* ---------- toast ---------- */
+let toastTimer;
+function toast(msg, href = "", linkText = "") {
+  const t = $("toast");
+  t.innerHTML = "";
+  t.append(msg);
+  if (href) t.append(Object.assign(document.createElement("a"), { href, textContent: linkText }));
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
+}
+
+/* ---------- meal planner ---------- */
+const dkey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+let weekOffset = 0; // 0 = this week (Monday to Sunday)
+
+function weekDays() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7) + weekOffset * 7);
+  return Array.from({ length: 7 }, (_, k) => { const d = new Date(start); d.setDate(start.getDate() + k); return d; });
+}
+
+function showPlan() {
+  $("planView").hidden = false;
+  document.title = "Meal plan - Diary";
+  window.scrollTo(0, 0);
+  // forget meals whose recipe was deleted
+  let changed = false;
+  Object.keys(plan).forEach((date) => {
+    const keep = plan[date].filter((e) => recipes.some((r) => r.id === e.rid));
+    if (keep.length !== plan[date].length) changed = true;
+    if (keep.length) plan[date] = keep; else delete plan[date];
+  });
+  if (changed) savePlan();
+  renderPlan();
+}
+
+function renderPlan() {
+  const days = weekDays();
+  const fmt = (d, o) => d.toLocaleDateString(undefined, o);
+  $("weekLabel").textContent = `${fmt(days[0], { day: "numeric", month: "short" })} \u2013 ${fmt(days[6], { day: "numeric", month: "short" })}`;
+  $("weekToday").hidden = weekOffset === 0;
+  const today = dkey(new Date());
+  const ul = $("planDays");
+  ul.innerHTML = "";
+  days.forEach((d) => {
+    const key = dkey(d);
+    const li = document.createElement("li");
+    li.className = "plan-day";
+    li.classList.toggle("today", key === today);
+    const head = document.createElement("div");
+    head.className = "plan-head";
+    const name = Object.assign(document.createElement("strong"), { textContent: fmt(d, { weekday: "long", day: "numeric", month: "short" }) });
+    const add = document.createElement("button");
+    add.type = "button"; add.className = "btn ghost add-meal"; add.textContent = "+ Add meal";
+    add.setAttribute("aria-label", "Add meal on " + name.textContent);
+    add.addEventListener("click", () => openPicker(key, name.textContent));
+    head.append(name, add);
+    li.append(head);
+    const entries = [...(plan[key] || [])].sort((a, b) => SLOTS.findIndex((x) => x[0] === a.slot) - SLOTS.findIndex((x) => x[0] === b.slot));
+    entries.forEach((e) => {
+      const r = recipes.find((x) => x.id === e.rid);
+      if (!r) return;
+      const row = document.createElement("div");
+      row.className = "plan-meal";
+      const badge = Object.assign(document.createElement("span"), { className: "badge slot-" + e.slot, textContent: SLOTS.find((x) => x[0] === e.slot)[1] });
+      const a = Object.assign(document.createElement("a"), { href: "#/r/" + r.id, textContent: r.title.trim() || "Untitled dish" });
+      const del = deleteButton("Remove from plan", () => {
+        plan[key] = plan[key].filter((x) => x !== e);
+        if (!plan[key].length) delete plan[key];
+        savePlan(); renderPlan();
+      });
+      row.append(badge, a, del);
+      li.append(row);
+    });
+    if (!entries.length) li.append(Object.assign(document.createElement("p"), { className: "muted hint", textContent: "Nothing planned" }));
+    ul.append(li);
+  });
+}
+
+$("weekPrev").addEventListener("click", () => { weekOffset--; renderPlan(); });
+$("weekNext").addEventListener("click", () => { weekOffset++; renderPlan(); });
+$("weekToday").addEventListener("click", () => { weekOffset = 0; renderPlan(); });
+
+$("planToShop").addEventListener("click", () => {
+  const today = dkey(new Date());
+  let meals = 0, lines = 0;
+  weekDays().map(dkey).filter((k) => k >= today).forEach((k) => (plan[k] || []).forEach((e) => {
+    const r = recipes.find((x) => x.id === e.rid);
+    if (!r) return;
+    meals++;
+    lines += addRecipeToShop(r);
+  }));
+  if (!meals) { toast("No upcoming meals in this week"); return; }
+  toast(`Added ${meals} meal${meals === 1 ? "" : "s"} (${lines} ingredient${lines === 1 ? "" : "s"}) to your shopping list`, "#/shop", "View list");
+});
+
+/* picking a recipe for a day */
+let pickDate = "", pickSlot = "dinner";
+function openPicker(date, label) {
+  pickDate = date;
+  $("pickTitle").textContent = label;
+  $("pickSearch").value = "";
+  renderPicker();
+  $("pickDialog").showModal();
+}
+function renderPicker() {
+  const slots = $("pickSlots");
+  slots.innerHTML = "";
+  SLOTS.forEach(([id, label]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.textContent = label;
+    b.classList.toggle("on", id === pickSlot); b.setAttribute("aria-pressed", id === pickSlot);
+    b.addEventListener("click", () => { pickSlot = id; renderPicker(); });
+    slots.append(b);
+  });
+  const q = $("pickSearch").value.trim().toLowerCase();
+  const list = $("pickList");
+  list.innerHTML = "";
+  const found = recipes.filter((r) => !q || r.title.toLowerCase().includes(q) || r.tags.some((t) => t.toLowerCase().includes(q)))
+    .sort((a, b) => (b.favorite - a.favorite) || a.title.localeCompare(b.title));
+  found.forEach((r) => {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "pick-row";
+    b.textContent = (r.favorite ? "\u2605 " : "") + (r.title.trim() || "Untitled dish");
+    b.addEventListener("click", () => {
+      (plan[pickDate] ||= []).push({ id: uid(), rid: r.id, slot: pickSlot });
+      savePlan();
+      $("pickDialog").close();
+      renderPlan();
+    });
+    li.append(b);
+    list.append(li);
+  });
+  $("pickEmpty").hidden = found.length > 0;
+  $("pickEmpty").textContent = recipes.length ? "No recipes match." : "Add some recipes first.";
+}
+$("pickSearch").addEventListener("input", renderPicker);
+$("pickCancel").addEventListener("click", () => $("pickDialog").close());
+
+renderShopBadge();
 
 ensureTick();
 

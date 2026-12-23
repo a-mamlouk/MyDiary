@@ -238,3 +238,51 @@ input, textarea { font-size: 16px; min-width: 0; } /* 16px stops Android/iOS zoo
 .timer-msg { list-style: none; margin: 8px 0 16px; padding: 0; font-size: 1.1rem; display: grid; gap: 4px; }
 .timer-dialog .dialog-actions { justify-content: center; }
 .timer-dialog .btn { min-width: 160px; min-height: 52px; font-size: 1.1rem; }
+
+/* ---------- tabs, shopping list, meal plan ---------- */
+.tabs { display: flex; gap: 6px; margin-bottom: 12px; padding: 4px; background: #efe6dc; border-radius: 12px; }
+.tabs a {
+  flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 6px;
+  border-radius: 9px; text-decoration: none; color: #6f655d; font-size: .95rem; white-space: nowrap;
+}
+.tabs a.on { background: #fff; color: #d9622b; font-weight: 600; box-shadow: 0 1px 3px #0002; }
+.count { background: #d9622b; color: #fff; border-radius: 999px; font-size: .75rem; min-width: 20px; height: 20px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; }
+.btn.wide { display: flex; width: 100%; margin-top: 8px; }
+
+.shop-list { margin-top: 12px; }
+.shop-row { display: flex; gap: 6px; align-items: center; }
+.shop-row .check-row { flex: 1; min-width: 0; padding: 12px 14px; font-size: 1.1rem; }
+.shop-row.done .check-row { opacity: .5; }
+.shop-row.done .shop-text > span { text-decoration: line-through; }
+.shop-text { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.shop-text small { color: #8a7f77; font-size: .75rem; }
+#shopView .danger { margin-top: 20px; }
+
+.week-nav { display: flex; align-items: center; gap: 8px; }
+.week-label { flex: 1; text-align: center; font-weight: 600; }
+.week-nav .btn { min-width: 48px; font-size: 1.4rem; padding: 0 12px; }
+.plan-days { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.plan-day { background: #fff; border: 1px solid #e3d9ce; border-radius: 14px; padding: 10px 12px; }
+.plan-day.today { border-color: #d9622b; box-shadow: 0 0 0 2px #d9622b33; }
+.plan-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.add-meal { min-height: 36px; padding: 4px 12px; font-size: .9rem; }
+.plan-day .hint { margin: 6px 0 2px; }
+.plan-meal { display: flex; align-items: center; gap: 8px; padding-top: 6px; }
+.plan-meal a { flex: 1; min-width: 0; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-meal .badge { flex: 0 0 auto; min-width: 82px; text-align: center; }
+.badge.slot-breakfast { background: #fff1c9; color: #8a6400; }
+.badge.slot-lunch { background: #dff3e4; color: #2d7a43; }
+.badge.slot-dinner { background: #fde8d9; color: #b24a17; }
+.badge.slot-snack { background: #e6e9fb; color: #3c4aa8; }
+.pick-slots { margin: 4px 0 10px; }
+#pickDialog input { margin-bottom: 8px; flex: 0 0 auto; }
+.pick-list { min-height: 80px; }
+.pick-row { width: 100%; text-align: left; font: inherit; padding: 12px; min-height: 48px; background: #fff; border: 1px solid #e3d9ce; border-radius: 12px; cursor: pointer; color: inherit; }
+.pick-row:active { background: #fdf3ec; }
+
+.toast {
+  position: fixed; left: 16px; right: 16px; bottom: calc(24px + env(safe-area-inset-bottom)); max-width: 528px; margin: 0 auto; z-index: 20;
+  display: flex; justify-content: space-between; gap: 12px; align-items: center;
+  padding: 12px 16px; background: #2b2623; color: #fff; border-radius: 12px; box-shadow: 0 4px 14px #0005;
+}
+.toast a { color: #ffb48a; font-weight: 600; text-decoration: none; white-space: nowrap; }
