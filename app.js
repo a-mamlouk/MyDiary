@@ -1,27 +1,46 @@
-const KEY = "diary.recipes.v2";
-const OLD_KEY = "diary.recipe.v1";
 const $ = (id) => document.getElementById(id);
 
+// Everything runs inside this function so the data can be read from IndexedDB (async) before the first screen is drawn.
+(async () => {
 /* ---------- storage ---------- */
-let recipes = load();
+let storageWarnedAt = 0;
+const storage = await createStorage(() => { // a write failed (usually: the device is out of space)
+  if (Date.now() - storageWarnedAt < 5000) return;
+  storageWarnedAt = Date.now();
+  alert("Couldn't save your changes - the device storage is full. Try a smaller picture or delete a recipe.");
+});
+const state = await storage.loadAll();
 
-function load() {
-  try {
-    const v2 = JSON.parse(localStorage.getItem(KEY));
-    if (Array.isArray(v2)) return v2.map((r) => ({
-      ...r, tags: cleanTags(r.tags), favorite: r.favorite === true,
-      prepTime: minutes(r.prepTime), cookTime: minutes(r.cookTime), notes: typeof r.notes === "string" ? r.notes : "",
-    }));
-  } catch {}
-  // migrate the single recipe from the first version
-  try {
-    const old = JSON.parse(localStorage.getItem(OLD_KEY));
-    if (old && (old.title || old.image || old.ingredients?.some((i) => i.name || i.qty))) {
-      return [{ ...blankRecipe(), ...old, id: uid(), updated: Date.now() }];
-    }
-  } catch {}
-  return [];
+let recipes = (Array.isArray(state.recipes) ? state.recipes : [])
+  .filter((r) => r && typeof r.id === "string")
+  .map((r) => ({
+    ...r, tags: cleanTags(r.tags), favorite: r.favorite === true,
+    ingredients: Array.isArray(r.ingredients) ? r.ingredients : [], steps: Array.isArray(r.steps) ? r.steps : [],
+    prepTime: minutes(r.prepTime), cookTime: minutes(r.cookTime), notes: typeof r.notes === "string" ? r.notes : "",
+  }));
+
+// Saving a recipe you are editing is delayed a moment (typing = many saves) and written on its own;
+// anything bigger (delete, import, undo) saves the whole list.
+let pendingSave = new Set(), pendingTimer = 0;
+function persistRecipes(only) {
+  if (only) {
+    pendingSave.add(only);
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(flushRecipes, 300);
+    return;
+  }
+  pendingSave.clear();
+  clearTimeout(pendingTimer);
+  storage.saveRecipes(recipes, null);
 }
+function flushRecipes() {
+  clearTimeout(pendingTimer);
+  const list = [...pendingSave].filter((r) => recipes.includes(r)); // skip ones deleted in the meantime
+  pendingSave.clear();
+  if (list.length) storage.saveRecipes(recipes, list);
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushRecipes(); });
+window.addEventListener("pagehide", flushRecipes);
 
 function uid() { return Math.random().toString(36).slice(2, 10); }
 function blankRecipe() {
@@ -49,9 +68,7 @@ function save(touch = true) {
     current.updated = Date.now(); // a star isn't an edit, so it passes touch = false
     if (cookState[current.id]) { delete cookState[current.id]; saveCook(); } // edited recipe: old check marks no longer line up
   }
-  try { localStorage.setItem(KEY, JSON.stringify(recipes)); } catch {
-    alert("Storage is full - try a smaller picture or delete a recipe.");
-  }
+  persistRecipes(current || undefined);
   const el = $("saved");
   el.classList.add("show");
   clearTimeout(saveTimer);
@@ -88,8 +105,8 @@ let activeTags = new Set();
 function showList() {
   current = null;
   // drop recipes that were created but never filled in
-  recipes = recipes.filter((r) => r.title.trim() || r.image || r.ingredients.some((i) => i.name.trim()) || r.steps.some((s) => s.text.trim()));
-  localStorage.setItem(KEY, JSON.stringify(recipes));
+  const filled = recipes.filter((r) => r.title.trim() || r.image || r.ingredients.some((i) => i.name.trim()) || r.steps.some((s) => s.text.trim()));
+  if (filled.length !== recipes.length) { recipes = filled; persistRecipes(); }
 
   $("editView").hidden = true;
   $("listView").hidden = false;
@@ -188,7 +205,7 @@ function renderCards() {
       star.addEventListener("click", (e) => {
         e.preventDefault(); e.stopPropagation();
         r.favorite = !r.favorite;
-        localStorage.setItem(KEY, JSON.stringify(recipes));
+        persistRecipes(r);
         renderFilters(); renderCards();
       });
       a.append(star);
@@ -233,7 +250,7 @@ $("deleteSelBtn").addEventListener("click", () => {
     recipes = recipes.filter((r) => !selected.has(r.id));
     selected.clear();
     selecting = false;
-    localStorage.setItem(KEY, JSON.stringify(recipes));
+    persistRecipes();
     showList();
     return `Deleted ${n} recipe${n === 1 ? "" : "s"}`;
   });
@@ -341,7 +358,7 @@ $("deleteBtn").addEventListener("click", () => {
     const name = current.title.trim() || "Untitled dish";
     recipes = recipes.filter((r) => r !== current);
     current = null;
-    localStorage.setItem(KEY, JSON.stringify(recipes));
+    persistRecipes();
     location.hash = "#/";
     return `Deleted "${name}"`;
   });
@@ -371,7 +388,39 @@ function exportable(r, withFavorite = false) {
   return recipe;
 }
 
+// Inside the Android app the browser's share/download don't work, so a small native plugin (FileSharePlugin.java) is used:
+// the file is written to the app's cache and handed to Android's share sheet (Bluetooth, Nearby Share, WhatsApp, e-mail...).
+function nativePlugin(name) {
+  const cap = window.Capacitor;
+  if (!cap || !(cap.isNativePlatform && cap.isNativePlatform())) return null;
+  try { return (cap.Plugins && cap.Plugins[name]) || cap.registerPlugin(name); } catch { return null; }
+}
+
+// pieces of ~512k characters, never cutting an emoji in half
+function chunksOf(text, size = 512 * 1024) {
+  const out = [];
+  for (let i = 0; i < text.length;) {
+    let end = Math.min(i + size, text.length);
+    const c = text.charCodeAt(end - 1);
+    if (end < text.length && c >= 0xd800 && c <= 0xdbff) end--; // ends on the first half of a pair
+    out.push(text.slice(i, end));
+    i = end;
+  }
+  return out.length ? out : [""];
+}
+
 async function shareFile(file, title) {
+  const FileShare = nativePlugin("FileShare");
+  if (FileShare) {
+    try {
+      const parts = chunksOf(await file.text());
+      for (let k = 0; k < parts.length; k++) await FileShare.writeChunk({ filename: file.name, text: parts[k], append: k > 0 });
+      await FileShare.share({ filename: file.name, title });
+      return;
+    } catch (err) {
+      console.warn("Native share failed, trying the browser way:", err);
+    }
+  }
   // The share sheet is for phones/tablets; desktop browsers often show nothing, so they just download.
   const touch = window.matchMedia && matchMedia("(pointer: coarse)").matches;
   if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -538,9 +587,7 @@ function openImportPreview(candidates, title = "Import recipes", extras = null) 
     });
     if (extras) applyExtras(extras);
     dlg.close();
-    try { localStorage.setItem(KEY, JSON.stringify(recipes)); } catch {
-      alert("Storage is full - delete a recipe and try again.");
-    }
+    persistRecipes();
     showList();
   };
   refresh();
@@ -600,7 +647,7 @@ $("file").addEventListener("change", (e) => {
   const img = new Image();
   const url = URL.createObjectURL(f);
   img.onload = () => {
-    // downscale so several recipes fit in localStorage
+    // downscale so the pictures stay small
     const max = 800, scale = Math.min(1, max / Math.max(img.width, img.height));
     const c = document.createElement("canvas");
     c.width = Math.round(img.width * scale);
@@ -842,16 +889,11 @@ function sync() {
 }
 
 /* ---------- cooking mode ---------- */
-const COOK_KEY = "diary.cook.v1";   // { recipeId: { ing: [indexes], steps: [indexes] } }
-const TIMER_KEY = "diary.timers.v1"; // [ { id, label, end } ]
+// cook state: { recipeId: { ing: [indexes], steps: [indexes] } }   timers: [ { id, label, end } ]
 let cooking = null;
 
-function readJSON(key, fallback) {
-  try { const v = JSON.parse(localStorage.getItem(key)); if (v && typeof v === "object") return v; } catch {}
-  return fallback;
-}
-let cookState = readJSON(COOK_KEY, {});
-function saveCook() { try { localStorage.setItem(COOK_KEY, JSON.stringify(cookState)); } catch {} }
+let cookState = state.cook && typeof state.cook === "object" && !Array.isArray(state.cook) ? state.cook : {};
+function saveCook() { storage.setKV("cook", cookState); }
 
 const ingText = (i) => [i.qty, (i.unit || "").toLowerCase(), i.name].map((x) => (x || "").trim()).filter(Boolean).join(" ");
 
@@ -1015,14 +1057,14 @@ function findTimers(text) {
   return out;
 }
 
-let timers = (Array.isArray(readJSON(TIMER_KEY, [])) ? readJSON(TIMER_KEY, []) : [])
+let timers = (Array.isArray(state.timers) ? state.timers : [])
   .filter((t) => t && typeof t.end === "number" && Date.now() - t.end < 3600e3); // forget timers that ended over an hour ago
 let tickHandle = null;
 let ringing = [];
 let beepHandle = null;
 let audioCtx = null;
 
-function saveTimers() { try { localStorage.setItem(TIMER_KEY, JSON.stringify(timers)); } catch {} }
+function saveTimers() { storage.setKV("timers", timers); }
 
 function startTimer(label, secs) {
   unlockAudio(); // must happen inside the tap so the alarm can sound later
@@ -1127,9 +1169,9 @@ $("timerDialog").addEventListener("cancel", stopRinging);
 /* ---------- shopping list ---------- */
 // One line per ingredient per planned meal / manual add. The screen stacks lines with the same name + unit,
 // so 2 couscous meals show "2 couscous" but removing one meal takes only its line off the list.
-const SHOP_KEY = "diary.shop.v1"; // [ { id, name, qty (number|null), unit, done, entry (plan entry id or ""), sources: [recipe titles] } ]
+// shop = [ { id, name, qty (number|null), unit, done, entry (plan entry id or ""), sources: [recipe titles] } ]
 const AUTO_KEY = "diary.autoshop.v1";
-const PLAN_KEY = "diary.plan.v1"; // { "2026-12-23": [ { id, rid (recipe id), slot } ] }
+// plan = { "2026-12-23": [ { id, rid (recipe id), slot } ] }
 const SLOTS = [["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snack", "Snack"]];
 
 const str1 = (v, max) => (typeof v === "string" ? v : "").trim().slice(0, max);
@@ -1157,10 +1199,10 @@ function sanitizePlan(obj) {
   return out;
 }
 
-let shop = sanitizeShop(readJSON(SHOP_KEY, []));
-let plan = sanitizePlan(readJSON(PLAN_KEY, {}));
-function saveShop() { try { localStorage.setItem(SHOP_KEY, JSON.stringify(shop)); } catch { alert("Storage is full."); } renderShopBadge(); }
-function savePlan() { try { localStorage.setItem(PLAN_KEY, JSON.stringify(plan)); } catch { alert("Storage is full."); } }
+let shop = sanitizeShop(state.shop);
+let plan = sanitizePlan(state.plan);
+function saveShop() { storage.setKV("shop", shop); renderShopBadge(); }
+function savePlan() { storage.setKV("plan", plan); }
 
 // a restore adds whatever the backup has that you don't (matched by id), and never removes anything
 function applyExtras(extras) {
@@ -1455,6 +1497,18 @@ $("shopEditForm").addEventListener("submit", (e) => {
   renderShop();
 });
 
+// amount + unit + name, like a recipe row; typing "2 l milk" in the name box still works when the amount is empty
+$("shopForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("shopInput").value.trim();
+  if (!name) { $("shopInput").focus(); return; }
+  const qty = $("shopQty").value.trim(), unit = $("shopUnit").value;
+  addToShop([qty || unit ? ingredientToEntry({ qty, unit, name }) : parseManual(name)], "");
+  $("shopInput").value = ""; $("shopQty").value = ""; $("shopUnit").value = "";
+  $("shopInput").focus();
+  renderShop();
+});
+
 // "I bought these": ticked items leave the list and go into storage
 $("shopBought").addEventListener("click", () => {
   const done = shop.filter((l) => l.done);
@@ -1478,7 +1532,7 @@ $("shopClearAll").addEventListener("click", () => withUndo(["shop"], () => {
 }));
 
 /* ---------- storage (what you have at home) ---------- */
-const PANTRY_KEY = "diary.storage.v1"; // [ { id, name, qty (number|null = "have some"), unit } ]
+// pantry = [ { id, name, qty (number|null = "have some"), unit } ]
 function sanitizePantry(list) {
   return (Array.isArray(list) ? list : []).map((i) => i && ({
     id: /^\w{1,32}$/.test(i.id) ? i.id : uid(),
@@ -1487,8 +1541,8 @@ function sanitizePantry(list) {
     unit: str1(i.unit, 20),
   })).filter((i) => i && i.name);
 }
-let pantry = sanitizePantry(readJSON(PANTRY_KEY, []));
-function savePantry() { try { localStorage.setItem(PANTRY_KEY, JSON.stringify(pantry)); } catch { alert("Storage is full."); } }
+let pantry = sanitizePantry(state.pantry);
+function savePantry() { storage.setKV("pantry", pantry); }
 const pantryFind = (n) => pantry.find((p) => p.name.toLowerCase() === n.name.toLowerCase() && p.unit === n.unit);
 
 // same item + unit stacks: 500 g + 300 g flour = 800 g
@@ -1577,7 +1631,7 @@ function toast(msg, href = "", linkText = "", undo = null) {
 
 /* ---------- undo for deletes ---------- */
 // Before a delete, the affected data is copied; Undo puts that copy back. Only the named stores are touched.
-const saveRecipes = () => { try { localStorage.setItem(KEY, JSON.stringify(recipes)); } catch {} };
+const saveRecipes = () => persistRecipes();
 const STORES = {
   recipes: { get: () => recipes, set: (v) => { recipes = v; }, save: saveRecipes },
   shop: { get: () => shop, set: (v) => { shop = v; }, save: () => saveShop() },
@@ -1929,3 +1983,7 @@ const THANKS_KEY = "diary.thanks.v1";
 $("thanksDialog").addEventListener("close", () => { try { localStorage.setItem(THANKS_KEY, "1"); } catch {} });
 $("thanksClose").addEventListener("click", () => $("thanksDialog").close());
 if (!localStorage.getItem(THANKS_KEY)) $("thanksDialog").showModal();
+})().catch((err) => {
+  console.error(err);
+  alert("Diary couldn't start: " + (err && err.message ? err.message : err));
+});

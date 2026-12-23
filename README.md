@@ -12,8 +12,8 @@ A mini cooking app for saving your own recipes. It runs entirely in your browser
   - **From link** – paste an image URL from the internet.
 - **Automatic scaling** – change the "For N people" number and ingredient quantities rescale (supports values like `200 g`, `1/2 cup`, `1 1/2 tsp`, `0,5 l`).
 - **Autosave** – every change is saved instantly; a small "Saved" indicator confirms it.
-- **Share a recipe** – tap **Share recipe** on a recipe page. On a phone this opens the share sheet (WhatsApp, email, AirDrop…); on a computer it downloads a `<name>.diary.json` file. Uploaded pictures are included in the file.
-- **Import a recipe** – tap **Import recipe** on the list screen and pick one or more `.diary.json` files you received. They are added as new recipes and never overwrite existing ones.
+- **Share a recipe** – tap **Share recipe** on a recipe page (or **Select** > **Export selected** for several, or **Back up all recipes**). In the Android app this opens Android's share sheet, so you can send the file by **Bluetooth**, Nearby Share, WhatsApp, e-mail, AirDrop-like apps… In a browser on a phone it uses the browser's share sheet; on a computer it downloads a `<name>.diary.json` file. **Pictures you uploaded are inside the file**; a picture added "from link" is only a web address, so the other person needs internet to see it (upload the picture instead to make it travel with the recipe).
+- **Import a recipe** – tap **Import recipe** on the list screen and pick one or more `.diary.json` files you received (files received over Bluetooth are usually in the phone's Downloads or Bluetooth folder). They are added as new recipes and never overwrite existing ones.
 - **Search and filter** – search by dish name, ingredient or tag; tap tag chips (or **Favorites**) to narrow the list.
 - **Tags** – label recipes (dinner, dessert, vegetarian…) on the recipe page; type a tag and press Enter or comma. Existing tags are suggested.
 - **Favorites** – tap the star on a card or recipe page. Favorites are pinned to the top of the list.
@@ -52,12 +52,14 @@ Your recipes stay in that browser's local storage, separate from the Android app
 
 ## Data & storage
 
-- Recipes are stored in your browser's `localStorage` (key `diary.recipes.v2`), so they stay on that device and browser only.
-- Sharing a recipe as a file also works as a manual backup.
+- Everything (recipes with their pictures, meal plan, shopping list, storage, cooking progress) is saved in your browser's **IndexedDB**, so it stays on that device and browser only. IndexedDB has no 5 MB limit: it can hold as much as the device allows (typically hundreds of MB or more), and the app asks the browser to keep the data even when space is low. Each recipe is saved on its own, so editing one doesn't rewrite the others.
+- Only tiny settings (theme, "add planned meals to the list", the one-time thank-you) use `localStorage`.
+- If IndexedDB isn't available, the app falls back to `localStorage` automatically (limited to ~5 MB; it warns you when it can't save).
+- Data from the older `localStorage` versions is copied into IndexedDB the first time the new version opens, checked, and only then removed from `localStorage`.
+- Sharing a recipe as a file, and **Back up all recipes**, also work as manual backups.
 - Clearing site data or browser storage **deletes your recipes**. Data is not synced between devices or browsers.
-- Uploaded pictures are saved inside the recipe data; images added by link are stored as the URL only, so they need an internet connection and break if the source removes the image.
-- localStorage has a limited size (typically ~5 MB). If it fills up, the app will warn you — use smaller pictures or delete a recipe.
-- Recipes from the first version of the app (`diary.recipe.v1`) are migrated automatically.
+- Uploaded pictures are saved inside the recipe (downscaled to 800 px); images added by link are stored as the URL only, so they need an internet connection and break if the source removes the image.
+- Recipes from the very first version of the app (`diary.recipe.v1`) are migrated automatically.
 
 ## Project structure
 
@@ -65,5 +67,6 @@ Your recipes stay in that browser's local storage, separate from the Android app
 | --- | --- |
 | `index.html` | Page markup for the list and editor screens |
 | `style.css` | Styling |
-| `app.js` | Storage, routing (`#/`, `#/r/<id>`, `#/plan`, `#/shop`, `#/storage`), scaling, image handling |
+| `storage.js` | Saving and loading: IndexedDB (with a localStorage fallback and the one-time migration) |
+| `app.js` | Routing (`#/`, `#/r/<id>`, `#/plan`, `#/shop`, `#/storage`), scaling, image handling |
 | `manifest.webmanifest`, `sw.js`, `icons/` | PWA: install info, offline cache, app icons (`node scripts/make-pwa-icons.js` re-creates the icons) |

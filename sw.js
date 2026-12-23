@@ -3,7 +3,7 @@
 // prepare-web.js replaces __VERSION__ with the app version so every release gets a fresh cache.
 const VERSION = "__VERSION__";
 const CACHE = "diary-" + VERSION;
-const SHELL = ["./", "index.html", "app.js", "style.css", "manifest.webmanifest",
+const SHELL = ["./", "index.html", "app.js", "storage.js", "style.css", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png"];
 
 self.addEventListener("install", (e) => {
