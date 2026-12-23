@@ -6,7 +6,7 @@ A mini cooking app for saving your own recipes. It runs entirely in your browser
 
 - **Recipe list** – all your recipes as cards with a thumbnail, ingredient count and servings, most recently edited first.
 - **Add recipes manually** – dish name, ingredients (quantity + name) and step-by-step instructions. New empty rows appear automatically as you type.
-- **Units** – each ingredient has a quantity, an optional unit picker (gram, kilo, liter, big spoon, coffee spoon) and a name. You can still type units like `200 g` straight into the quantity.
+- **Units** – each ingredient has a quantity, an optional unit picker (gram, kilo, litre, big spoon, coffee spoon) and a name. You can still type units like `200 g` straight into the quantity.
 - **Add a picture** two ways:
   - **Upload picture** – pick an image from your phone or computer. It is downscaled (max 800px, JPEG) so several recipes fit in storage.
   - **From link** – paste an image URL from the internet.

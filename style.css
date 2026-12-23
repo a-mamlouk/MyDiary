@@ -39,8 +39,6 @@ input:focus, textarea:focus { outline: 2px solid #d9622b55; border-color: #d9622
 
 .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .rows li { display: flex; gap: 8px; align-items: flex-start; }
-.ing-qty { flex: 0 0 34%; }
-.ing-name { flex: 1; }
 .rows textarea { resize: none; overflow: hidden; min-height: 44px; }
 .num {
   flex: 0 0 28px; height: 28px; margin-top: 8px; border-radius: 50%;
@@ -61,6 +59,39 @@ input:focus, textarea:focus { outline: 2px solid #d9622b55; border-color: #d9622
 }
 .card h3 { margin: 0 0 4px; font-size: 1.05rem; }
 .card p { margin: 0; font-size: .85rem; color: #8a7f77; }
+.header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.card .check { flex: 0 0 22px; width: 22px; height: 22px; accent-color: #d9622b; pointer-events: none; }
+.card.selected { border-color: #d9622b; background: #fdf3ec; }
+.select-bar {
+  position: fixed; left: 16px; right: 16px; bottom: 16px; max-width: 528px; margin: 0 auto;
+  display: flex; gap: 10px; filter: drop-shadow(0 4px 8px #0003);
+}
+.select-bar .btn { flex: 1 1 0; min-width: 0; padding: 14px 12px; gap: 8px; white-space: nowrap; }
+.select-bar .danger-btn { background: #c0392b; }
+.select-bar .btn:disabled { opacity: .5; cursor: default; }
+.fab:disabled { opacity: .5; cursor: default; }
+.import-dialog {
+  width: min(520px, calc(100vw - 24px)); max-height: 85vh; padding: 16px;
+  border: 0; border-radius: 14px; background: #faf6f1; color: inherit;
+}
+.import-dialog[open] { display: flex; flex-direction: column; }
+.import-dialog::backdrop { background: #0006; }
+.import-dialog h2 { margin: 0 0 4px; }
+.import-dialog > .btn { align-self: flex-start; min-height: 36px; margin-bottom: 8px; }
+.import-list { list-style: none; margin: 0 0 12px; padding: 0; overflow-y: auto; display: grid; gap: 8px; }
+.import-row {
+  display: flex; gap: 10px; align-items: center; padding: 10px; cursor: pointer;
+  background: #fff; border: 1px solid #e3d9ce; border-radius: 12px;
+}
+.import-row input { flex: 0 0 22px; width: 22px; height: 22px; padding: 0; accent-color: #d9622b; }
+.import-row > div { flex: 1; min-width: 0; }
+.import-row h3 { margin: 0 0 2px; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-row p { margin: 0; font-size: .8rem; color: #8a7f77; }
+.badge { flex: 0 0 auto; font-size: .75rem; padding: 3px 8px; border-radius: 999px; background: #efe6dc; color: #8a7f77; }
+.badge.new { background: #dff3e4; color: #2d7a43; }
+.badge.update { background: #fde8d9; color: #b24a17; }
+.dialog-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.dialog-actions .btn:disabled { opacity: .5; cursor: default; }
 .muted { color: #8a7f77; }
 .hint { font-size: .8rem; margin: 0 0 8px; }
 .fab { position: fixed; right: 16px; bottom: 16px; padding: 14px 20px; box-shadow: 0 4px 12px #0003; }
@@ -79,7 +110,7 @@ body { -webkit-tap-highlight-color: transparent; overflow-x: hidden; }
   padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
 input, textarea { font-size: 16px; min-width: 0; } /* 16px stops Android/iOS zoom-on-focus */
-.btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; text-align: center; }
 .back { display: inline-flex; align-items: center; min-height: 44px; }
 .card { min-width: 0; }
 .card > div:last-child { min-width: 0; }
@@ -92,27 +123,43 @@ input, textarea { font-size: 16px; min-width: 0; } /* 16px stops Android/iOS zoo
   .photo { border-radius: 12px; }
   .photo-actions .btn { flex: 1 1 0; padding-left: 8px; padding-right: 8px; }
   .link-form input { flex: 1; }
-  .ing-qty { flex: 0 0 32%; }
   .servings input { width: 60px; padding: 8px; }
   .fab { left: 16px; right: 16px; text-align: center; }
 }
 
-/* very narrow phones / split-screen */
-@media (max-width: 340px) {
-  .rows li { flex-wrap: wrap; }
-  .ing-qty, .ing-name { flex: 1 1 100%; }
-}
 [hidden] { display: none !important; } /* keep hidden buttons hidden despite display rules above */
 
-/* ingredient unit picker */
+/* ---------- ingredients: name on top, amount + unit below, delete icon in front ---------- */
+#ingredients { gap: 0; }
+#ingredients li {
+  display: grid; grid-template-columns: 40px 1fr 1fr; gap: 8px; align-items: center;
+  padding: 12px 0;
+}
+#ingredients li + li { border-top: 1px solid #e3d9ce; } /* thin separator, phone and desktop */
+#ingredients li:first-child { padding-top: 4px; }
+.ing-name { grid-column: 2 / 4; grid-row: 1; }
+.ing-qty { grid-column: 2; grid-row: 2; }
+.ing-unit { grid-column: 3; grid-row: 2; }
 .ing-unit {
-  font: inherit; font-size: 16px; color: inherit; min-width: 0;
+  font: inherit; font-size: 16px; color: inherit; min-width: 0; width: 100%;
   padding: 10px 8px; border: 1px solid #e3d9ce; border-radius: 10px; background: #fff;
-  flex: 0 0 auto; max-width: 34%;
 }
-@media (max-width: 480px) {
-  .rows li:has(.ing-unit) { flex-wrap: wrap; }
-  .ing-qty { flex: 1 1 0; }
-  .ing-unit { flex: 1 1 0; max-width: none; }
-  .ing-name { flex: 1 1 100%; }
+.ing-del { grid-column: 1; grid-row: 1; }
+
+.icon-btn {
+  width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: transparent;
+  color: #8a7f77; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
 }
+.icon-btn:hover, .icon-btn:focus-visible { color: #c0392b; background: #c0392b14; }
+.rows li.blank .icon-btn { visibility: hidden; } /* nothing to delete on the empty row */
+
+/* ---------- steps: delete icon + long-press to reorder ---------- */
+#steps li { align-items: flex-start; }
+#steps li .icon-btn { margin-top: 2px; }
+#steps .num { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+#steps li.dragging {
+  position: relative; z-index: 5; background: #fff; border-radius: 12px;
+  box-shadow: 0 6px 18px #0003; opacity: .96; cursor: grabbing;
+}
+#steps.reordering { user-select: none; -webkit-user-select: none; }
+#steps.reordering li:not(.dragging) { transition: none; }
