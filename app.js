@@ -1104,7 +1104,10 @@ $("timerDialog").addEventListener("cancel", stopRinging);
 
 
 /* ---------- shopping list ---------- */
-const SHOP_KEY = "diary.shop.v1"; // [ { id, name, qty (number|null), unit, done, sources: [recipe titles] } ]
+// One line per ingredient per planned meal / manual add. The screen stacks lines with the same name + unit,
+// so 2 couscous meals show "2 couscous" but removing one meal takes only its line off the list.
+const SHOP_KEY = "diary.shop.v1"; // [ { id, name, qty (number|null), unit, done, entry (plan entry id or ""), sources: [recipe titles] } ]
+const AUTO_KEY = "diary.autoshop.v1";
 const PLAN_KEY = "diary.plan.v1"; // { "2026-12-23": [ { id, rid (recipe id), slot } ] }
 const SLOTS = [["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snack", "Snack"]];
 
@@ -1116,6 +1119,7 @@ function sanitizeShop(list) {
     qty: typeof i.qty === "number" && i.qty > 0 && isFinite(i.qty) ? i.qty : null,
     unit: str1(i.unit, 20),
     done: i.done === true,
+    entry: /^\w{1,32}$/.test(i.entry) ? i.entry : "", // the planned meal this line came from
     sources: (Array.isArray(i.sources) ? i.sources : []).map((x) => str1(x, 60)).filter(Boolean).slice(0, 12),
   })).filter((i) => i && i.name);
 }
@@ -1126,7 +1130,7 @@ function sanitizePlan(obj) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Array.isArray(list)) continue;
     const ok = list
       .filter((e) => e && /^\w{1,32}$/.test(e.id) && /^\w{1,32}$/.test(e.rid) && SLOTS.some((x) => x[0] === e.slot))
-      .map((e) => ({ id: e.id, rid: e.rid, slot: e.slot }));
+      .map((e) => ({ id: e.id, rid: e.rid, slot: e.slot, ...(Number.isInteger(e.servings) && e.servings >= 1 && e.servings <= 99 ? { servings: e.servings } : {}), ...(e.cooked === true ? { cooked: true } : {}) }));
     if (ok.length) out[date] = ok;
   }
   return out;
@@ -1168,12 +1172,12 @@ const canonUnit = (u) => { const x = (u || "").trim().toLowerCase().replace(/\.$
 const TO_BASE = { kg: ["g", 1000], l: ["ml", 1000] };
 const UNIT_SHOW = { tbsp: "big spoon", tsp: "coffee spoon" };
 
-function ingredientToEntry(i) {
+function ingredientToEntry(i, ratio = 1) {
   const name = (i.name || "").trim();
   if (!name) return null;
   const p = parseQty(i.qty || "");
   let unit = canonUnit((i.unit || "").trim() || p.rest.trim());
-  let qty = p.num != null && p.num > 0 ? p.num : null;
+  let qty = p.num != null && p.num > 0 ? p.num * ratio : null; // ratio = people cooked for / people in the recipe
   if (qty == null) unit = "";
   if (qty != null && TO_BASE[unit]) { qty *= TO_BASE[unit][1]; unit = TO_BASE[unit][0]; }
   return { name, qty, unit };
@@ -1195,34 +1199,73 @@ function parseManual(text) {
   return { name: words.join(" ") || text.trim(), qty, unit };
 }
 
-// merges into an unticked line with the same name + unit; a ticked line means "already bought", so that starts a new one
-function addToShop(entries, source) {
+function addToShop(entries, source, entryId = "") {
   let count = 0;
   entries.forEach((e) => {
     if (!e || !e.name) return;
     count++;
-    const same = shop.find((x) => !x.done && x.unit === e.unit && x.name.toLowerCase() === e.name.toLowerCase());
-    if (same) {
-      if (e.qty != null) same.qty = (same.qty || 0) + e.qty;
-      if (source && !same.sources.includes(source)) same.sources.push(source);
-    } else {
-      shop.push({ id: uid(), name: e.name, qty: e.qty, unit: e.unit, done: false, sources: source ? [source] : [] });
-    }
+    shop.push({ id: uid(), name: e.name, qty: e.qty, unit: e.unit, done: false, entry: entryId, sources: source ? [source] : [] });
   });
   if (count) saveShop();
   return count;
 }
-const addRecipeToShop = (r) => addToShop(r.ingredients.map(ingredientToEntry), r.title.trim() || "Untitled dish");
+const addRecipeToShop = (r, entryId = "", people = 0) =>
+  addToShop(r.ingredients.map((i) => ingredientToEntry(i, (people || r.servings) / r.servings)), r.title.trim() || "Untitled dish", entryId);
+const recipeTitle = (r) => r.title.trim() || "Untitled dish";
 
-function shopText(i) {
+// shopping lines of one planned meal: replace the not-yet-bought ones (a per-meal "add to list" / refresh)
+function refreshEntryLines(r, e) {
+  shop = shop.filter((l) => l.entry !== e.id || l.done);
+  const bought = shop.filter((l) => l.entry === e.id);
+  const ratio = (e.servings || r.servings) / r.servings;
+  const entries = r.ingredients.map((i) => ingredientToEntry(i, ratio))
+    .filter((x) => x && !bought.some((l) => l.name.toLowerCase() === x.name.toLowerCase() && l.unit === x.unit));
+  const n = addToShop(entries, recipeTitle(r), e.id);
+  saveShop();
+  return n;
+}
+
+// a meal left the plan: its lines leave the list, unless you already bought them
+function removeEntryLines(entryId) {
+  let removed = 0, touched = false;
+  shop = shop.filter((l) => {
+    if (l.entry !== entryId) return true;
+    touched = true;
+    if (l.done) { l.entry = ""; return true; }
+    removed++;
+    return false;
+  });
+  if (touched) saveShop();
+  return removed;
+}
+
+// what the shopping screen shows: lines with the same name + unit (and tick state) stacked together
+function shopGroups() {
+  const map = new Map();
+  shop.forEach((l) => {
+    const key = [l.name.toLowerCase(), l.unit, l.done].join("|");
+    let g = map.get(key);
+    if (!g) map.set(key, (g = { name: l.name, unit: l.unit, done: l.done, qty: null, lines: [], sources: new Map() }));
+    g.lines.push(l);
+    if (l.qty != null) g.qty = (g.qty || 0) + l.qty;
+    l.sources.forEach((src) => g.sources.set(src, (g.sources.get(src) || 0) + 1));
+  });
+  return [...map.values()];
+}
+
+function shopQtyUnit(i) { // 1100 g reads better as 1.1 kg
   let qty = i.qty, unit = i.unit;
   if (qty != null && qty >= 1000 && unit === "g") { qty /= 1000; unit = "kg"; }
   if (qty != null && qty >= 1000 && unit === "ml") { qty /= 1000; unit = "l"; }
+  return { qty, unit };
+}
+function shopText(i) {
+  const { qty, unit } = shopQtyUnit(i);
   return [qty != null ? formatNum(qty) : "", UNIT_SHOW[unit] || unit, i.name].filter(Boolean).join(" ");
 }
 
 function renderShopBadge() {
-  const n = shop.filter((i) => !i.done).length;
+  const n = shopGroups().filter((g) => !g.done).length;
   $("shopCount").textContent = n || "";
   $("shopCount").hidden = !n;
 }
@@ -1237,29 +1280,34 @@ function showShop() {
 function renderShop() {
   const ul = $("shopList");
   ul.innerHTML = "";
-  const items = [...shop.filter((i) => !i.done), ...shop.filter((i) => i.done)]; // ticked ones sink to the bottom
-  items.forEach((i) => {
+  const groups = shopGroups();
+  [...groups.filter((g) => !g.done), ...groups.filter((g) => g.done)].forEach((g) => { // ticked ones sink to the bottom
     const li = document.createElement("li");
     li.className = "shop-row";
-    li.classList.toggle("done", i.done);
+    li.classList.toggle("done", g.done);
     const label = document.createElement("label");
     label.className = "check-row";
     const cb = document.createElement("input");
-    cb.type = "checkbox"; cb.checked = i.done;
-    cb.addEventListener("change", () => { i.done = cb.checked; saveShop(); renderShop(); });
+    cb.type = "checkbox"; cb.checked = g.done;
+    cb.addEventListener("change", () => { g.lines.forEach((l) => { l.done = cb.checked; }); saveShop(); renderShop(); });
     const txt = document.createElement("span");
     txt.className = "shop-text";
     const main = document.createElement("span");
-    main.textContent = shopText(i);
+    main.textContent = shopText(g);
     txt.append(main);
-    if (i.sources.length) {
+    if (g.sources.size) {
       const src = document.createElement("small");
-      src.textContent = i.sources.join(", ");
+      src.textContent = [...g.sources].map(([name, n]) => (n > 1 ? `${name} \u00d7${n}` : name)).join(", ");
       txt.append(src);
     }
     label.append(cb, txt);
-    const del = deleteButton("Remove " + i.name, () => { shop = shop.filter((x) => x !== i); saveShop(); renderShop(); });
-    li.append(label, del);
+    const edit = document.createElement("button");
+    edit.type = "button"; edit.className = "icon-btn edit-btn"; edit.title = "Edit " + g.name;
+    edit.setAttribute("aria-label", "Edit " + g.name);
+    edit.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+    edit.addEventListener("click", () => openShopEdit(g));
+    const del = deleteButton("Remove " + g.name, () => { shop = shop.filter((l) => !g.lines.includes(l)); saveShop(); renderShop(); });
+    li.append(label, edit, del);
     ul.append(li);
   });
   $("shopEmpty").hidden = shop.length > 0;
@@ -1268,12 +1316,51 @@ function renderShop() {
   renderShopBadge();
 }
 
+// amount + unit + name, like a recipe row; typing "2 l milk" in the name box still works when the amount is empty
+function fillUnits(sel, custom = "") {
+  sel.innerHTML = "";
+  sel.append(new Option("Unit", ""));
+  UNITS.forEach((u) => sel.append(new Option(u, u)));
+  if (custom) sel.append(new Option(custom, custom)); // a unit you typed yourself, e.g. "cloves"
+}
+fillUnits($("shopUnit"));
+
+let editing = null;
+function openShopEdit(g) {
+  editing = g;
+  const { qty, unit } = shopQtyUnit(g);
+  const label = unit ? UNITS.find((u) => canonUnit(u) === unit) : "";
+  fillUnits($("editUnit"), unit && !label ? unit : "");
+  $("editUnit").value = label || unit || "";
+  $("editName").value = g.name;
+  $("editQty").value = qty != null ? formatNum(qty) : "";
+  const linked = g.lines.some((l) => l.entry);
+  $("editHint").hidden = !linked;
+  $("shopEditDialog").showModal();
+}
+$("editCancel").addEventListener("click", () => $("shopEditDialog").close());
+$("shopEditForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("editName").value.trim();
+  if (!name || !editing) return;
+  const entry = ingredientToEntry({ qty: $("editQty").value.trim(), unit: $("editUnit").value, name });
+  const g = editing;
+  // the lines of this row become one line of your own (it keeps its recipe names and tick state)
+  shop = shop.filter((l) => !g.lines.includes(l));
+  shop.push({ id: uid(), name: entry.name, qty: entry.qty, unit: entry.unit, done: g.done, entry: "", sources: [...g.sources.keys()] });
+  saveShop();
+  $("shopEditDialog").close();
+  renderShop();
+});
 $("shopForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  const text = $("shopInput").value.trim();
-  if (!text) return;
-  addToShop([parseManual(text)], "");
-  $("shopInput").value = "";
+  const name = $("shopInput").value.trim();
+  if (!name) { $("shopInput").focus(); return; }
+  const qty = $("shopQty").value.trim(), unit = $("shopUnit").value;
+  const entry = qty || unit ? ingredientToEntry({ qty, unit, name }) : parseManual(name);
+  addToShop([entry], "");
+  $("shopInput").value = ""; $("shopQty").value = ""; $("shopUnit").value = "";
+  $("shopInput").focus();
   renderShop();
 });
 $("shopClearDone").addEventListener("click", () => { shop = shop.filter((i) => !i.done); saveShop(); renderShop(); });
@@ -1313,6 +1400,7 @@ function showPlan() {
   let changed = false;
   Object.keys(plan).forEach((date) => {
     const keep = plan[date].filter((e) => recipes.some((r) => r.id === e.rid));
+    plan[date].filter((e) => !keep.includes(e)).forEach((e) => removeEntryLines(e.id));
     if (keep.length !== plan[date].length) changed = true;
     if (keep.length) plan[date] = keep; else delete plan[date];
   });
@@ -1320,8 +1408,52 @@ function showPlan() {
   renderPlan();
 }
 
+function setMealPeople(r, e, next) {
+  if (!(next >= 1 && next <= 99)) return;
+  const ratio = next / (e.servings || r.servings);
+  e.servings = next;
+  savePlan();
+  let scaled = 0;
+  shop.forEach((l) => { // in place, so lines you removed by hand stay removed
+    if (l.entry === e.id && !l.done && l.qty != null) { l.qty *= ratio; scaled++; }
+  });
+  if (scaled) saveShop();
+  renderPlan();
+}
+
+// cooked = the ingredients were used up, so the meal's lines leave the shopping list (bought or not)
+function setCooked(e, on) {
+  if (on) e.cooked = true; else delete e.cooked;
+  savePlan();
+  let msg;
+  if (on) {
+    const mine = shop.filter((l) => l.entry === e.id).length;
+    if (mine) { shop = shop.filter((l) => l.entry !== e.id); saveShop(); }
+    msg = mine ? `Cooked! Took ${mine} ingredient${mine === 1 ? "" : "s"} off your shopping list` : "Marked as cooked";
+  } else {
+    msg = 'Not cooked yet. Tap "Put on shopping list" if you need its ingredients again';
+  }
+  renderPlan();
+  toast(msg);
+}
+
+$("planClear").addEventListener("click", () => {
+  const keys = weekDays().map(dkey).filter((k) => plan[k] && plan[k].length);
+  const entries = keys.flatMap((k) => plan[k]);
+  if (!entries.length) return;
+  const n = entries.length;
+  if (!confirm(`Remove ${n} meal${n === 1 ? "" : "s"} from this week's plan? Their ingredients come off the shopping list too (unless you already ticked them).`)) return;
+  let lines = 0;
+  entries.forEach((e) => { lines += removeEntryLines(e.id); });
+  keys.forEach((k) => delete plan[k]);
+  savePlan();
+  renderPlan();
+  toast(`Cleared ${n} meal${n === 1 ? "" : "s"}` + (lines ? ` and ${lines} item${lines === 1 ? "" : "s"} from your shopping list` : ""));
+});
+
 function renderPlan() {
   const days = weekDays();
+  $("planClear").hidden = !days.some((d) => (plan[dkey(d)] || []).length);
   const fmt = (d, o) => d.toLocaleDateString(undefined, o);
   $("weekLabel").textContent = `${fmt(days[0], { day: "numeric", month: "short" })} \u2013 ${fmt(days[6], { day: "numeric", month: "short" })}`;
   $("weekToday").hidden = weekOffset === 0;
@@ -1348,14 +1480,49 @@ function renderPlan() {
       if (!r) return;
       const row = document.createElement("div");
       row.className = "plan-meal";
+      const top = document.createElement("div");
+      top.className = "plan-meal-top";
       const badge = Object.assign(document.createElement("span"), { className: "badge slot-" + e.slot, textContent: SLOTS.find((x) => x[0] === e.slot)[1] });
-      const a = Object.assign(document.createElement("a"), { href: "#/r/" + r.id, textContent: r.title.trim() || "Untitled dish" });
+      const a = Object.assign(document.createElement("a"), { href: "#/r/" + r.id, textContent: recipeTitle(r) });
       const del = deleteButton("Remove from plan", () => {
         plan[key] = plan[key].filter((x) => x !== e);
         if (!plan[key].length) delete plan[key];
         savePlan(); renderPlan();
+        const n = removeEntryLines(e.id);
+        if (n) toast(`Removed ${n} item${n === 1 ? "" : "s"} from your shopping list`);
       });
-      row.append(badge, a, del);
+      const check = document.createElement("button");
+      check.type = "button"; check.className = "cooked-check";
+      check.textContent = "\u2713";
+      check.setAttribute("aria-pressed", !!e.cooked);
+      check.setAttribute("aria-label", e.cooked ? "Marked as cooked - tap to undo" : "Mark as cooked");
+      check.title = e.cooked ? "Cooked - tap to undo" : "Mark as cooked (takes its ingredients off the shopping list)";
+      check.addEventListener("click", () => setCooked(e, !e.cooked));
+      row.classList.toggle("cooked", !!e.cooked);
+      top.append(check, badge, a, del);
+
+      // how many people this meal is for: the shopping list quantities follow
+      const people = e.servings || r.servings;
+      const ctl = document.createElement("div");
+      ctl.className = "plan-meal-ctl";
+      const stepper = (txt, label, delta) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "step-btn"; b.textContent = txt; b.setAttribute("aria-label", label);
+        b.disabled = people + delta < 1 || people + delta > 99;
+        b.addEventListener("click", () => setMealPeople(r, e, people + delta));
+        return b;
+      };
+      const count = Object.assign(document.createElement("span"), { className: "people", textContent: `${people} ${people === 1 ? "person" : "people"}` });
+      const toList = document.createElement("button");
+      toList.type = "button"; toList.className = "chip"; toList.textContent = "Update shopping list";
+      toList.title = "Put this meal's ingredients on the shopping list (replaces the ones not bought yet)";
+      toList.addEventListener("click", () => {
+        const n = refreshEntryLines(r, e);
+        toast(n ? `Put ${n} ingredient${n === 1 ? "" : "s"} on your shopping list` : "Nothing new to add - it's all on your list", "#/shop", "View list");
+      });
+      ctl.append(stepper("\u2212", "Fewer people", -1), count, stepper("+", "More people", 1), toList);
+      row.append(top);
+      if (!e.cooked) row.append(ctl); // nothing left to plan for a meal that is done
       li.append(row);
     });
     if (!entries.length) li.append(Object.assign(document.createElement("p"), { className: "muted hint", textContent: "Nothing planned" }));
@@ -1367,17 +1534,25 @@ $("weekPrev").addEventListener("click", () => { weekOffset--; renderPlan(); });
 $("weekNext").addEventListener("click", () => { weekOffset++; renderPlan(); });
 $("weekToday").addEventListener("click", () => { weekOffset = 0; renderPlan(); });
 
+// only meals that have nothing on the list yet, so pressing it twice never doubles anything
 $("planToShop").addEventListener("click", () => {
   const today = dkey(new Date());
   let meals = 0, lines = 0;
   weekDays().map(dkey).filter((k) => k >= today).forEach((k) => (plan[k] || []).forEach((e) => {
     const r = recipes.find((x) => x.id === e.rid);
-    if (!r) return;
-    meals++;
-    lines += addRecipeToShop(r);
+    if (!r || e.cooked || shop.some((l) => l.entry === e.id)) return;
+    const n = addRecipeToShop(r, e.id, e.servings);
+    if (n) { meals++; lines += n; }
   }));
-  if (!meals) { toast("No upcoming meals in this week"); return; }
+  if (!meals) { toast("This week's meals are already on your list"); return; }
   toast(`Added ${meals} meal${meals === 1 ? "" : "s"} (${lines} ingredient${lines === 1 ? "" : "s"}) to your shopping list`, "#/shop", "View list");
+});
+
+let autoShop = localStorage.getItem(AUTO_KEY) !== "0"; // on by default
+$("autoShop").checked = autoShop;
+$("autoShop").addEventListener("change", (e) => {
+  autoShop = e.target.checked;
+  try { localStorage.setItem(AUTO_KEY, autoShop ? "1" : "0"); } catch {}
 });
 
 /* picking a recipe for a day */
@@ -1386,6 +1561,7 @@ function openPicker(date, label) {
   pickDate = date;
   $("pickTitle").textContent = label;
   $("pickSearch").value = "";
+  $("pickPeople").value = "";
   renderPicker();
   $("pickDialog").showModal();
 }
@@ -1410,10 +1586,16 @@ function renderPicker() {
     b.type = "button"; b.className = "pick-row";
     b.textContent = (r.favorite ? "\u2605 " : "") + (r.title.trim() || "Untitled dish");
     b.addEventListener("click", () => {
-      (plan[pickDate] ||= []).push({ id: uid(), rid: r.id, slot: pickSlot });
+      const people = Math.min(99, parseInt($("pickPeople").value, 10) || 0);
+      const entry = { id: uid(), rid: r.id, slot: pickSlot, ...(people >= 1 && people !== r.servings ? { servings: people } : {}) };
+      (plan[pickDate] ||= []).push(entry);
       savePlan();
       $("pickDialog").close();
       renderPlan();
+      if (autoShop && pickDate >= dkey(new Date())) { // meals in the past don't need shopping
+        const n = addRecipeToShop(r, entry.id, entry.servings);
+        if (n) toast(`Added ${n} ingredient${n === 1 ? "" : "s"} to your shopping list`, "#/shop", "View list");
+      }
     });
     li.append(b);
     list.append(li);

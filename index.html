@@ -132,9 +132,11 @@
         <h1>Shopping list</h1>
         <button id="shopClearDone" class="btn ghost" type="button" hidden>Clear ticked</button>
       </header>
-      <form id="shopForm" class="link-form">
-        <input id="shopInput" type="text" placeholder="Add item (e.g. 2 l milk)" autocomplete="off" enterkeyhint="done">
-        <button class="btn" type="submit">Add</button>
+      <form id="shopForm" class="shop-form">
+        <input id="shopInput" class="shop-name" type="text" placeholder="Item (e.g. couscous)" autocomplete="off" enterkeyhint="done" aria-label="Item">
+        <input id="shopQty" class="shop-qty" type="text" inputmode="decimal" placeholder="Amount" aria-label="Amount">
+        <select id="shopUnit" class="ing-unit shop-unit" aria-label="Unit"></select>
+        <button class="btn shop-add" type="submit">Add</button>
       </form>
       <ul id="shopList" class="checklist shop-list"></ul>
       <p id="shopEmpty" class="muted" hidden>Nothing here yet. Add items above, or tap "Add to shopping list" on a recipe or in the meal plan. Same ingredients are added together.</p>
@@ -150,16 +152,38 @@
         <button id="weekNext" class="btn ghost" type="button" aria-label="Next week">&rsaquo;</button>
       </div>
       <button id="weekToday" class="btn ghost wide" type="button" hidden>Back to this week</button>
+      <label class="check-row auto-row">
+        <input id="autoShop" type="checkbox">
+        <span>Add the ingredients to my shopping list when I plan a meal</span>
+      </label>
       <ul id="planDays" class="plan-days"></ul>
-      <button id="planToShop" class="btn share" type="button">Add upcoming meals to shopping list</button>
+      <button id="planToShop" class="btn share" type="button">Add this week's meals to the list</button>
+      <button id="planClear" class="btn danger" type="button" hidden>Clear this week's meals</button>
     </div>
     <dialog id="pickDialog" class="import-dialog">
       <h2 id="pickTitle">Add a meal</h2>
       <div id="pickSlots" class="chips pick-slots"></div>
+      <label class="servings pick-people">For
+        <input id="pickPeople" type="number" min="1" max="99" inputmode="numeric" placeholder="as in recipe">
+        people
+      </label>
       <input id="pickSearch" type="search" placeholder="Search recipes" autocomplete="off" aria-label="Search recipes">
       <ul id="pickList" class="import-list pick-list"></ul>
       <p id="pickEmpty" class="muted" hidden></p>
       <div class="dialog-actions"><button id="pickCancel" class="btn ghost" type="button">Cancel</button></div>
+    </dialog>
+    <dialog id="shopEditDialog" class="import-dialog">
+      <h2>Edit item</h2>
+      <form id="shopEditForm" class="shop-form">
+        <input id="editName" class="shop-name" type="text" placeholder="Item" autocomplete="off" aria-label="Item">
+        <input id="editQty" class="shop-qty" type="text" inputmode="decimal" placeholder="Amount" aria-label="Amount">
+        <select id="editUnit" class="ing-unit shop-unit" aria-label="Unit"></select>
+        <p id="editHint" class="muted hint edit-hint" hidden>This item comes from planned meals. Saving makes it your own line, so it won't change any more when you resize or remove those meals.</p>
+        <div class="dialog-actions edit-actions">
+          <button id="editCancel" class="btn ghost" type="button">Cancel</button>
+          <button class="btn" type="submit">Save</button>
+        </div>
+      </form>
     </dialog>
     <div id="toast" class="toast" role="status" hidden></div>
 

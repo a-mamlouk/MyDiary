@@ -286,3 +286,37 @@ input, textarea { font-size: 16px; min-width: 0; } /* 16px stops Android/iOS zoo
   padding: 12px 16px; background: #2b2623; color: #fff; border-radius: 12px; box-shadow: 0 4px 14px #0005;
 }
 .toast a { color: #ffb48a; font-weight: 600; text-decoration: none; white-space: nowrap; }
+
+/* shopping form: name on top, amount + unit + Add below (like a recipe ingredient row) */
+.shop-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: center; }
+.shop-name { grid-column: 1 / 4; }
+.shop-qty { grid-column: 1; }
+.shop-unit { grid-column: 2; }
+.shop-add { grid-column: 3; }
+.auto-row { margin-top: 12px; font-size: .95rem; padding: 10px 12px; }
+
+/* planned meal rows with people stepper, shopping edit */
+.plan-meal { display: block; padding-top: 10px; }
+.plan-meal + .plan-meal { margin-top: 10px; border-top: 1px solid #efe6dc; }
+.plan-meal-top { display: flex; align-items: center; gap: 8px; }
+.plan-meal-ctl { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+.people { min-width: 72px; text-align: center; font-size: .9rem; color: #5b524b; }
+.step-btn { width: 36px; height: 36px; border-radius: 50%; border: 1px solid #e3d9ce; background: #fff; color: #2b2623; font-size: 1.2rem; line-height: 1; cursor: pointer; padding: 0; }
+.step-btn:disabled { opacity: .4; cursor: default; }
+.plan-meal-ctl .chip { margin-left: auto; }
+.pick-people { margin: 0 0 8px; }
+.pick-people input { width: 130px; }
+.shop-row .edit-btn { flex: 0 0 40px; }
+.shop-row .edit-btn:hover, .shop-row .edit-btn:focus-visible { color: #d9622b; background: #d9622b14; }
+.edit-hint, .edit-actions { grid-column: 1 / 4; }
+.edit-actions { justify-content: flex-end; }
+
+/* cooked tick on planned meals */
+.cooked-check {
+  flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border-radius: 50%; cursor: pointer;
+  border: 2px solid #d7cbbf; background: #fff; color: transparent; font-size: 1rem; line-height: 1;
+}
+.plan-meal.cooked .cooked-check { background: #2d7a43; border-color: #2d7a43; color: #fff; }
+.plan-meal.cooked a { text-decoration: line-through; opacity: .55; }
+.plan-meal.cooked .badge { opacity: .55; }
+#planView .danger { margin-top: 12px; }
