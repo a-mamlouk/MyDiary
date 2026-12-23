@@ -21,8 +21,23 @@
           </label>
         </div>
       </header>
+      <div id="searchBar" class="search-bar" hidden>
+        <input id="search" type="search" placeholder="Search by name, ingredient or tag" autocomplete="off" aria-label="Search recipes">
+        <div id="filters" class="chips" hidden></div>
+      </div>
       <ul id="recipeList" class="cards"></ul>
       <p id="emptyMsg" class="muted" hidden>No recipes yet. Tap the button to add your first one.</p>
+      <div id="noMatch" class="muted no-match" hidden>
+        <p>No recipes match your search.</p>
+        <button id="clearFilters" class="btn ghost" type="button">Clear search</button>
+      </div>
+      <div id="backupBar" class="backup-bar">
+        <button id="backupBtn" class="btn ghost" type="button">Back up all recipes</button>
+        <label class="btn ghost">
+          Restore backup
+          <input id="restoreFile" type="file" accept=".json,application/json" multiple hidden>
+        </label>
+      </div>
       <button id="newBtn" class="btn fab" type="button">+ New recipe</button>
       <div id="selectBar" class="select-bar" hidden>
       <button id="deleteSelBtn" class="btn danger-btn" type="button" disabled aria-label="Delete selected">
@@ -39,10 +54,19 @@
     <div id="editView" hidden>
       <header>
         <a href="#/" class="back">&larr; Recipes</a>
-        <span id="saved" class="saved">Saved</span>
+        <span class="header-right">
+          <span id="saved" class="saved">Saved</span>
+          <button id="favBtn" class="icon-btn star" type="button" aria-pressed="false" aria-label="Add to favorites"></button>
+        </span>
       </header>
 
       <input id="title" class="title" type="text" placeholder="Dish name">
+
+      <div class="tags-edit">
+        <div id="tagList" class="chips"></div>
+        <input id="tagInput" type="text" list="tagSuggestions" placeholder="Add tag (e.g. dinner, vegetarian)" maxlength="30" autocomplete="off" enterkeyhint="done">
+        <datalist id="tagSuggestions"></datalist>
+      </div>
 
       <section class="photo">
         <img id="photoImg" alt="" hidden>
@@ -82,7 +106,7 @@
       <button id="deleteBtn" class="btn danger" type="button">Delete recipe</button>
     </div>
     <dialog id="importDialog" class="import-dialog">
-      <h2>Import recipes</h2>
+      <h2 id="importTitle">Import recipes</h2>
       <p class="muted hint">Choose what to import. Updates replace the recipe you already have.</p>
       <button id="importAll" class="btn ghost" type="button">Select all</button>
       <ul id="importList" class="import-list"></ul>

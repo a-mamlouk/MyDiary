@@ -8,7 +8,7 @@ let recipes = load();
 function load() {
   try {
     const v2 = JSON.parse(localStorage.getItem(KEY));
-    if (Array.isArray(v2)) return v2;
+    if (Array.isArray(v2)) return v2.map((r) => ({ ...r, tags: cleanTags(r.tags), favorite: r.favorite === true }));
   } catch {}
   // migrate the single recipe from the first version
   try {
@@ -22,12 +22,23 @@ function load() {
 
 function uid() { return Math.random().toString(36).slice(2, 10); }
 function blankRecipe() {
-  return { id: uid(), title: "", image: "", servings: 2, ingredients: [], steps: [], updated: Date.now() };
+  return { id: uid(), title: "", image: "", servings: 2, ingredients: [], steps: [], tags: [], favorite: false, updated: Date.now() };
 }
 
+// trimmed, de-duplicated (ignoring case), max 30 chars each
+function cleanTags(list) {
+  const seen = new Set(), out = [];
+  for (const t of Array.isArray(list) ? list : []) {
+    const tag = (typeof t === "string" ? t : "").trim().replace(/\s+/g, " ").slice(0, 30);
+    if (tag && !seen.has(tag.toLowerCase())) { seen.add(tag.toLowerCase()); out.push(tag); }
+  }
+  return out;
+}
+const allTags = () => cleanTags(recipes.flatMap((r) => r.tags || [])).sort((a, b) => a.localeCompare(b));
+
 let saveTimer;
-function save() {
-  if (current) current.updated = Date.now();
+function save(touch = true) {
+  if (current && touch) current.updated = Date.now(); // favourites/tags-only changes still count, but a star isn't an edit
   try { localStorage.setItem(KEY, JSON.stringify(recipes)); } catch {
     alert("Storage is full - try a smaller picture or delete a recipe.");
   }
@@ -48,6 +59,10 @@ function route() {
 window.addEventListener("hashchange", route);
 
 /* ---------- list screen ---------- */
+let query = "";
+let favOnly = false;
+let activeTags = new Set();
+
 function showList() {
   current = null;
   // drop recipes that were created but never filled in
@@ -58,10 +73,53 @@ function showList() {
   $("listView").hidden = false;
   document.title = "Diary";
 
+  selected = new Set([...selected].filter((id) => recipes.some((r) => r.id === id)));
+  renderFilters();
+  renderCards();
+  updateSelectUI();
+}
+
+const STAR_SVG = (filled) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="${filled ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.2 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z"/></svg>`;
+
+function matches(r) {
+  if (favOnly && !r.favorite) return false;
+  if (activeTags.size && ![...activeTags].every((t) => r.tags.some((x) => x.toLowerCase() === t.toLowerCase()))) return false;
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return q.split(/\s+/).every((word) =>
+    r.title.toLowerCase().includes(word) ||
+    r.tags.some((t) => t.toLowerCase().includes(word)) ||
+    r.ingredients.some((i) => i.name.toLowerCase().includes(word)));
+}
+
+function renderFilters() {
+  const tags = allTags();
+  // forget filters that no longer exist (e.g. the last recipe with that tag was deleted)
+  activeTags = new Set([...activeTags].filter((t) => tags.some((x) => x.toLowerCase() === t.toLowerCase())));
+  if (!recipes.some((r) => r.favorite)) favOnly = false;
+
+  $("search").value = query;
+  $("searchBar").hidden = recipes.length === 0;
+  const box = $("filters");
+  box.innerHTML = "";
+  const chip = (label, on, onClick, cls = "") => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip " + cls; b.textContent = label;
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
+    b.addEventListener("click", () => { onClick(); renderFilters(); renderCards(); });
+    box.append(b);
+  };
+  if (recipes.some((r) => r.favorite)) chip("\u2605 Favorites", favOnly, () => { favOnly = !favOnly; }, "fav");
+  tags.forEach((t) => chip(t, activeTags.has(t), () => { if (activeTags.has(t)) activeTags.delete(t); else activeTags.add(t); }));
+  box.hidden = box.children.length === 0;
+}
+
+function renderCards() {
   const list = $("recipeList");
   list.innerHTML = "";
-  selected = new Set([...selected].filter((id) => recipes.some((r) => r.id === id)));
-  [...recipes].sort((a, b) => b.updated - a.updated).forEach((r) => {
+  const shown = recipes.filter(matches)
+    .sort((a, b) => (b.favorite - a.favorite) || (b.updated - a.updated)); // favourites first, then most recently edited
+  shown.forEach((r) => {
     const li = document.createElement("li");
     const a = document.createElement("a");
     a.className = "card";
@@ -84,19 +142,49 @@ function showList() {
     thumb.className = "thumb";
     if (r.image) thumb.style.backgroundImage = `url("${r.image.replace(/"/g, "%22")}")`;
     const txt = document.createElement("div");
+    txt.className = "card-text";
     const h = document.createElement("h3");
     h.textContent = r.title.trim() || "Untitled dish";
     const p = document.createElement("p");
     const n = r.ingredients.filter((i) => i.name.trim()).length;
-    p.textContent = `${n} ingredient${n === 1 ? "" : "s"} · ${r.servings} ${r.servings === 1 ? "person" : "people"}`;
+    p.textContent = `${n} ingredient${n === 1 ? "" : "s"} \u00b7 ${r.servings} ${r.servings === 1 ? "person" : "people"}`;
     txt.append(h, p);
+    if (r.tags.length) {
+      const t = document.createElement("p");
+      t.className = "card-tags";
+      t.textContent = r.tags.map((x) => "#" + x).join("  ");
+      txt.append(t);
+    }
     a.append(thumb, txt);
+    if (!selecting) {
+      const star = document.createElement("button");
+      star.type = "button"; star.className = "icon-btn star"; star.innerHTML = STAR_SVG(r.favorite);
+      star.classList.toggle("on", r.favorite);
+      star.setAttribute("aria-label", r.favorite ? "Remove from favorites" : "Add to favorites");
+      star.setAttribute("aria-pressed", r.favorite);
+      star.addEventListener("click", (e) => {
+        e.preventDefault(); e.stopPropagation();
+        r.favorite = !r.favorite;
+        localStorage.setItem(KEY, JSON.stringify(recipes));
+        renderFilters(); renderCards();
+      });
+      a.append(star);
+    }
     li.append(a);
     list.append(li);
   });
+  const filtering = query.trim() || favOnly || activeTags.size;
   $("emptyMsg").hidden = recipes.length > 0;
-  updateSelectUI();
+  $("noMatch").hidden = !(recipes.length > 0 && shown.length === 0 && filtering);
+  $("backupBar").hidden = selecting;
+  $("backupBtn").hidden = recipes.length === 0;
 }
+
+$("search").addEventListener("input", (e) => { query = e.target.value; renderCards(); });
+$("clearFilters").addEventListener("click", () => {
+  query = ""; favOnly = false; activeTags.clear();
+  renderFilters(); renderCards();
+});
 
 /* ---------- multi-select ---------- */
 let selecting = false;
@@ -108,6 +196,7 @@ function updateSelectUI() {
   $("importLabel").hidden = selecting;
   $("newBtn").hidden = selecting;
   $("selectBar").hidden = !selecting;
+  $("backupBar").hidden = selecting;
   $("deleteSelBtn").disabled = selected.size === 0;
   $("deleteSelLabel").textContent = selected.size ? `Delete (${selected.size})` : "Delete";
   $("exportBtn").disabled = selected.size === 0;
@@ -147,12 +236,67 @@ function showEditor(r) {
 
   $("title").value = r.title;
   $("servings").value = r.servings;
+  renderFav();
+  renderTags();
   renderPhoto();
   renderList($("ingredients"), r.ingredients, ingredientRow, ingEmpty);
   renderList($("steps"), r.steps, stepRow, stepEmpty);
 }
 
 $("title").addEventListener("input", (e) => { current.title = e.target.value; save(); });
+
+function renderFav() {
+  const b = $("favBtn");
+  b.innerHTML = STAR_SVG(current.favorite);
+  b.classList.toggle("on", current.favorite);
+  b.setAttribute("aria-pressed", current.favorite);
+  b.setAttribute("aria-label", current.favorite ? "Remove from favorites" : "Add to favorites");
+}
+$("favBtn").addEventListener("click", () => {
+  current.favorite = !current.favorite;
+  renderFav(); save(false);
+});
+
+/* ---------- tags ---------- */
+function renderTags() {
+  const box = $("tagList");
+  box.innerHTML = "";
+  current.tags.forEach((t) => {
+    const chip = document.createElement("span");
+    chip.className = "chip tag";
+    chip.append(t);
+    const x = document.createElement("button");
+    x.type = "button"; x.textContent = "\u00d7"; x.setAttribute("aria-label", "Remove tag " + t);
+    x.addEventListener("click", () => {
+      current.tags = current.tags.filter((y) => y !== t);
+      renderTags(); save();
+    });
+    chip.append(x);
+    box.append(chip);
+  });
+  // suggestions: tags used elsewhere that this recipe doesn't have yet
+  const dl = $("tagSuggestions");
+  dl.innerHTML = "";
+  allTags().filter((t) => !current.tags.some((y) => y.toLowerCase() === t.toLowerCase()))
+    .forEach((t) => dl.append(new Option(t)));
+}
+
+function addTagsFromInput() {
+  const input = $("tagInput");
+  const typed = input.value.split(",");
+  input.value = "";
+  const next = cleanTags([...current.tags, ...typed]);
+  if (next.length === current.tags.length) return;
+  current.tags = next;
+  renderTags(); save();
+}
+$("tagInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); addTagsFromInput(); }
+});
+$("tagInput").addEventListener("input", (e) => {
+  if (e.target.value.includes(",")) addTagsFromInput(); // comma ends a tag
+});
+$("tagInput").addEventListener("change", addTagsFromInput); // also picks up datalist choices and blur
 
 $("deleteBtn").addEventListener("click", () => {
   if (!confirm("Delete this recipe?")) return;
@@ -178,8 +322,9 @@ function fileName(r) {
 
 const BUNDLE_FORMAT = "diary-recipes";
 
-function exportable(r) {
+function exportable(r, withFavorite = false) {
   const recipe = { ...r }; // keeps id + updated so a re-import can update the same recipe
+  if (!withFavorite) delete recipe.favorite; // a star is personal: only backups carry it
   recipe.ingredients = recipe.ingredients.filter((i) => !ingEmpty(i));
   recipe.steps = recipe.steps.filter((s) => !stepEmpty(s));
   return recipe;
@@ -238,14 +383,34 @@ function sanitizeImported(data) {
     image: /^(https?:|data:image\/)/.test(image) ? image : "",
     servings: servings >= 1 ? servings : 2,
     ingredients, steps,
+    tags: cleanTags(r.tags),
+    favorite: r.favorite === true ? true : undefined, // undefined = file says nothing, keep my own star
     // the sender's edit time, so we can tell which copy is newer
     updated: Number.isFinite(r.updated) ? r.updated : Date.now(),
   };
 }
 
-$("importFile").addEventListener("change", async (e) => {
+$("importFile").addEventListener("change", (e) => {
   const files = [...e.target.files];
   e.target.value = "";
+  importFiles(files, "Import recipes");
+});
+$("restoreFile").addEventListener("change", (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  importFiles(files, "Restore backup");
+});
+
+/* ---------- full backup ---------- */
+// A backup is the normal bundle format with every recipe (and your stars), so restoring is just an import.
+$("backupBtn").addEventListener("click", () => {
+  if (!recipes.length) return;
+  const json = JSON.stringify({ format: BUNDLE_FORMAT, version: 1, backup: true, recipes: recipes.map((r) => exportable(r, true)) }, null, 2);
+  const n = recipes.length;
+  shareFile(new File([json], `diary-backup-${n}-recipes_${stamp()}.diary.json`, { type: "application/json" }), `Diary backup (${n} recipe${n === 1 ? "" : "s"})`);
+});
+
+async function importFiles(files, title) {
   const candidates = [];
   let failed = 0;
   for (const f of files) {
@@ -260,8 +425,8 @@ $("importFile").addEventListener("change", async (e) => {
     } catch { failed++; }
   }
   if (failed) alert(failed === files.length ? "That file isn't a Diary recipe." : `${failed} file(s) weren't valid Diary recipes and were skipped.`);
-  if (candidates.length) openImportPreview(candidates);
-});
+  if (candidates.length) openImportPreview(candidates, title);
+}
 
 /* ---------- import preview ---------- */
 // "new" = not in your diary, "update" = incoming copy is newer, "same" = you already have it or newer
@@ -272,8 +437,9 @@ function importStatus(item) {
 }
 const STATUS_LABEL = { new: "New", update: "Update", same: "Already up to date" };
 
-function openImportPreview(candidates) {
+function openImportPreview(candidates, title = "Import recipes") {
   const dlg = $("importDialog");
+  $("importTitle").textContent = title;
   const list = $("importList");
   list.innerHTML = "";
   const boxes = candidates.map((item) => {
@@ -318,8 +484,8 @@ function openImportPreview(candidates) {
     candidates.forEach((item, k) => {
       if (!boxes[k].checked) return;
       const i = recipes.findIndex((r) => r.id === item.id);
-      if (i < 0) { recipes.push(item); added++; }
-      else { recipes[i] = item; replaced++; } // explicit choice, so even "already up to date" overwrites
+      if (i < 0) { item.favorite = item.favorite === true; recipes.push(item); added++; }
+      else { item.favorite = item.favorite ?? recipes[i].favorite ?? false; recipes[i] = item; replaced++; } // explicit choice, so even "already up to date" overwrites
     });
     dlg.close();
     try { localStorage.setItem(KEY, JSON.stringify(recipes)); } catch {

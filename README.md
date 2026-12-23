@@ -14,6 +14,10 @@ A mini cooking app for saving your own recipes. It runs entirely in your browser
 - **Autosave** – every change is saved instantly; a small "Saved" indicator confirms it.
 - **Share a recipe** – tap **Share recipe** on a recipe page. On a phone this opens the share sheet (WhatsApp, email, AirDrop…); on a computer it downloads a `<name>.diary.json` file. Uploaded pictures are included in the file.
 - **Import a recipe** – tap **Import recipe** on the list screen and pick one or more `.diary.json` files you received. They are added as new recipes and never overwrite existing ones.
+- **Search and filter** – search by dish name, ingredient or tag; tap tag chips (or **Favorites**) to narrow the list.
+- **Tags** – label recipes (dinner, dessert, vegetarian…) on the recipe page; type a tag and press Enter or comma. Existing tags are suggested.
+- **Favorites** – tap the star on a card or recipe page. Favorites are pinned to the top of the list.
+- **Full backup and restore** – **Back up all recipes** at the bottom of the list saves everything (including favorites) as one file; **Restore backup** brings it back, with a preview of what is new or updated.
 - **Delete** a recipe from its page. Recipes that were created but left empty are discarded automatically.
 
 ## Usage
