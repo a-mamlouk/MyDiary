@@ -409,14 +409,34 @@ function chunksOf(text, size = 512 * 1024) {
   return out.length ? out : [""];
 }
 
+// Resolves "share", "save" or null. Tapping outside the box does nothing; Cancel / Back close it with null.
+function askExportChoice() {
+  const dlg = $("exportDialog");
+  return new Promise((resolve) => {
+    let choice = null;
+    const done = (c) => { choice = c; dlg.close(); };
+    $("exportShare").onclick = () => done("share");
+    $("exportSave").onclick = () => done("save");
+    $("exportCancel").onclick = () => done(null);
+    dlg.addEventListener("close", () => resolve(choice), { once: true });
+    dlg.showModal();
+  });
+}
+
 async function shareFile(file, title) {
   const FileShare = nativePlugin("FileShare");
   if (FileShare) {
     try {
       const parts = chunksOf(await file.text());
       for (let k = 0; k < parts.length; k++) await FileShare.writeChunk({ filename: file.name, text: parts[k], append: k > 0 });
-      await FileShare.share({ filename: file.name, title });
-      return;
+      const choice = await askExportChoice();
+      if (choice === "share") {
+        await FileShare.share({ filename: file.name, title });
+      } else if (choice === "save") {
+        try { await FileShare.save({ filename: file.name }); toast("Saved"); }
+        catch (e) { if (!/cancel/i.test(String(e && (e.message || e)))) throw e; }
+      }
+      return; // anything else (Cancel, Back) does nothing
     } catch (err) {
       console.warn("Native share failed, trying the browser way:", err);
     }

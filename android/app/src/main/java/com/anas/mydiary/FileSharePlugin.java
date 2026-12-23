@@ -9,7 +9,12 @@ import androidx.core.content.FileProvider;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+
+import android.app.Activity;
+import java.io.FileInputStream;
+import java.io.OutputStream;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -70,6 +75,43 @@ public class FileSharePlugin extends Plugin {
             call.resolve();
         } catch (Exception e) {
             call.reject("Couldn't open the share sheet: " + e.getMessage(), e);
+        }
+    }
+
+    /** Lets the user pick where to keep the file (Downloads, Drive, SD card...) with Android's "save as" screen. */
+    @PluginMethod
+    public void save(PluginCall call) {
+        try {
+            File file = fileFor(call.getString("filename"));
+            Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            create.addCategory(Intent.CATEGORY_OPENABLE);
+            create.setType("application/json");
+            create.putExtra(Intent.EXTRA_TITLE, file.getName());
+            startActivityForResult(call, create, "saveResult");
+        } catch (Exception e) {
+            call.reject("Couldn't open the save screen: " + e.getMessage(), e);
+        }
+    }
+
+    @ActivityCallback
+    private void saveResult(PluginCall call, androidx.activity.result.ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("cancelled");
+            return;
+        }
+        try {
+            File file = fileFor(call.getString("filename"));
+            try (FileInputStream in = new FileInputStream(file);
+                 OutputStream out = getContext().getContentResolver().openOutputStream(result.getData().getData(), "wt")) {
+                if (out == null) throw new Exception("no output");
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Couldn't save the file: " + e.getMessage(), e);
         }
     }
 }
