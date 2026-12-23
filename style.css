@@ -320,3 +320,9 @@ input, textarea { font-size: 16px; min-width: 0; } /* 16px stops Android/iOS zoo
 .plan-meal.cooked a { text-decoration: line-through; opacity: .55; }
 .plan-meal.cooked .badge { opacity: .55; }
 #planView .danger { margin-top: 12px; }
+
+/* storage + bought button + 4 tabs */
+.tabs a { font-size: .85rem; padding: 0 2px; gap: 4px; }
+.bought-btn { display: flex; width: 100%; margin-top: 12px; background: #2d7a43; font-weight: 600; }
+.pantry-text { cursor: default; flex: 1; min-width: 0; }
+.shop-text small.warn { color: #c0392b; }

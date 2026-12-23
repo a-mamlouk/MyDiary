@@ -65,9 +65,9 @@ function route() {
   const h = location.hash;
   const m = h.match(/^#\/r\/(\w+)(\/cook)?/);
   const r = m && recipes.find((x) => x.id === m[1]);
-  ["listView", "editView", "cookView", "planView", "shopView"].forEach((id) => { $(id).hidden = true; });
+  ["listView", "editView", "cookView", "planView", "shopView", "storageView"].forEach((id) => { $(id).hidden = true; });
   // the three top-level screens share the tab bar
-  const tab = r ? null : h === "#/plan" ? "plan" : h === "#/shop" ? "shop" : "list";
+  const tab = r ? null : h === "#/plan" ? "plan" : h === "#/shop" ? "shop" : h === "#/storage" ? "storage" : "list";
   $("tabs").hidden = !tab;
   $("tabs").querySelectorAll("a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   if (!(r && m[2])) leaveCook();
@@ -75,6 +75,7 @@ function route() {
   else if (r) showEditor(r);
   else if (tab === "plan") showPlan();
   else if (tab === "shop") showShop();
+  else if (tab === "storage") showStorage();
   else showList();
 }
 window.addEventListener("hashchange", route);
@@ -275,8 +276,7 @@ $("prepTime").addEventListener("input", (e) => { current.prepTime = minutes(e.ta
 $("cookTime").addEventListener("input", (e) => { current.cookTime = minutes(e.target.value); save(); });
 $("notes").addEventListener("input", (e) => { current.notes = e.target.value; autosize(e.target); save(); });
 $("shopBtn").addEventListener("click", () => {
-  const n = addRecipeToShop(current);
-  toast(n ? `Added ${n} ingredient${n === 1 ? "" : "s"} to your shopping list` : "This recipe has no ingredients yet", n ? "#/shop" : "", "View list");
+  shopToast(addRecipeToShop(current));
 });
 $("cookBtn").addEventListener("click", () => { location.hash = "#/r/" + current.id + "/cook"; });
 
@@ -442,14 +442,14 @@ $("restoreFile").addEventListener("change", (e) => {
 // A backup is the normal bundle format with every recipe (and your stars), so restoring is just an import.
 $("backupBtn").addEventListener("click", () => {
   if (!recipes.length) return;
-  const json = JSON.stringify({ format: BUNDLE_FORMAT, version: 1, backup: true, recipes: recipes.map((r) => exportable(r, true)), plan, shopping: shop }, null, 2);
+  const json = JSON.stringify({ format: BUNDLE_FORMAT, version: 1, backup: true, recipes: recipes.map((r) => exportable(r, true)), plan, shopping: shop, storage: pantry }, null, 2);
   const n = recipes.length;
   shareFile(new File([json], `diary-backup-${n}-recipes_${stamp()}.diary.json`, { type: "application/json" }), `Diary backup (${n} recipe${n === 1 ? "" : "s"})`);
 });
 
 async function importFiles(files, title) {
   const candidates = [];
-  const extras = { plan: [], shop: [] }; // meal plan + shopping list that came inside a backup
+  const extras = { plan: [], shop: [], storage: [] }; // meal plan + shopping list that came inside a backup
   let failed = 0;
   for (const f of files) {
     try {
@@ -457,6 +457,7 @@ async function importFiles(files, title) {
       if (data && data.format === BUNDLE_FORMAT) {
         extras.plan.push(sanitizePlan(data.plan));
         extras.shop.push(...sanitizeShop(data.shopping));
+        extras.storage.push(...sanitizePantry(data.storage));
       }
       const items = data && data.format === BUNDLE_FORMAT && Array.isArray(data.recipes)
         ? data.recipes.map((recipe) => sanitizeImported({ format: FORMAT, recipe }))
@@ -1130,7 +1131,7 @@ function sanitizePlan(obj) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Array.isArray(list)) continue;
     const ok = list
       .filter((e) => e && /^\w{1,32}$/.test(e.id) && /^\w{1,32}$/.test(e.rid) && SLOTS.some((x) => x[0] === e.slot))
-      .map((e) => ({ id: e.id, rid: e.rid, slot: e.slot, ...(Number.isInteger(e.servings) && e.servings >= 1 && e.servings <= 99 ? { servings: e.servings } : {}), ...(e.cooked === true ? { cooked: true } : {}) }));
+      .map((e) => ({ id: e.id, rid: e.rid, slot: e.slot, ...(Number.isInteger(e.servings) && e.servings >= 1 && e.servings <= 99 ? { servings: e.servings } : {}), ...(e.cooked === true ? { cooked: true } : {}), ...(Array.isArray(e.used) ? { used: sanitizePantry(e.used.map((u) => ({ ...u, id: "x" }))).map(({ name, unit, qty }) => ({ name, unit, qty })).filter((u) => u.qty > 0) } : {}) }));
     if (ok.length) out[date] = ok;
   }
   return out;
@@ -1151,7 +1152,9 @@ function applyExtras(extras) {
     haveEntry.add(e.id);
     (plan[date] ||= []).push(e);
   })));
-  saveShop(); savePlan();
+  const havePantry = new Set(pantry.map((i) => i.id));
+  extras.storage.forEach((i) => { if (!havePantry.has(i.id)) { addToPantry(i); havePantry.add(i.id); } }); // stacks with what is already there
+  saveShop(); savePlan(); savePantry();
 }
 
 /* units: "200 g", "1 kilo", "2 Big spoon" ... are understood so duplicates can be added together */
@@ -1170,6 +1173,7 @@ const UNIT_LOOKUP = {};
 Object.entries(UNIT_ALIASES).forEach(([k, list]) => list.forEach((a) => { UNIT_LOOKUP[a] = k; }));
 const canonUnit = (u) => { const x = (u || "").trim().toLowerCase().replace(/\.$/, ""); return x in UNIT_LOOKUP ? UNIT_LOOKUP[x] : x; };
 const TO_BASE = { kg: ["g", 1000], l: ["ml", 1000] };
+const EDIT_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
 const UNIT_SHOW = { tbsp: "big spoon", tsp: "coffee spoon" };
 
 function ingredientToEntry(i, ratio = 1) {
@@ -1209,20 +1213,86 @@ function addToShop(entries, source, entryId = "") {
   if (count) saveShop();
   return count;
 }
-const addRecipeToShop = (r, entryId = "", people = 0) =>
-  addToShop(r.ingredients.map((i) => ingredientToEntry(i, (people || r.servings) / r.servings)), r.title.trim() || "Untitled dish", entryId);
 const recipeTitle = (r) => r.title.trim() || "Untitled dish";
+const keyOf = (n) => n.name.toLowerCase() + "|" + n.unit;
+const EPS = 1e-6;
 
-// shopping lines of one planned meal: replace the not-yet-bought ones (a per-meal "add to list" / refresh)
+// what a recipe needs, one line per item (duplicates in the recipe are added together)
+function aggregateNeeds(r, ratio = 1) {
+  const map = new Map();
+  r.ingredients.forEach((i) => {
+    const n = ingredientToEntry(i, ratio);
+    if (!n) return;
+    const ex = map.get(keyOf(n));
+    if (!ex) map.set(keyOf(n), { ...n });
+    else if (n.qty != null) ex.qty = (ex.qty || 0) + n.qty;
+  });
+  return [...map.values()];
+}
+const needsOfMeal = (r, e) => aggregateNeeds(r, (e.servings || r.servings) / r.servings);
+
+// how much of this item the planned meals (today or later, not cooked yet) will use, optionally leaving one meal out
+function demand(key, exceptEntryId = "") {
+  const today = dkey(new Date());
+  let total = 0;
+  Object.entries(plan).forEach(([date, list]) => {
+    if (date < today) return;
+    list.forEach((e) => {
+      if (e.cooked || e.id === exceptEntryId) return;
+      const r = recipes.find((x) => x.id === e.rid);
+      if (r) needsOfMeal(r, e).forEach((n) => { if (n.qty != null && keyOf(n) === key) total += n.qty; });
+    });
+  });
+  return total;
+}
+
+// What is still missing for one need, after looking in storage. Storage is shared: what other planned meals will use is not available.
+// Returns null when storage covers it.
+function shortfall(need, exceptEntryId = "") {
+  const have = pantryFind(need);
+  if (!have) return need;
+  if (need.qty == null || have.qty == null) return null; // "have some": no amount to compare
+  const free = Math.max(0, have.qty - demand(keyOf(need), exceptEntryId));
+  const missing = need.qty - free;
+  return missing > EPS ? { ...need, qty: missing } : null;
+}
+
+// Put a meal's missing ingredients on the list. { added: lines put on the list, inStock: ingredients storage already covers }
+function addRecipeToShop(r, entryId = "", people = 0) {
+  let inStock = 0;
+  const buy = [];
+  aggregateNeeds(r, (people || r.servings) / r.servings).forEach((n) => {
+    const miss = shortfall(n, entryId);
+    if (miss) buy.push(miss); else inStock++;
+  });
+  return { added: addToShop(buy, recipeTitle(r), entryId), inStock };
+}
+
+function shopToast(res) {
+  if (!res.added && !res.inStock) { toast("This recipe has no ingredients yet"); return; }
+  const parts = [];
+  if (res.added) parts.push(`Added ${res.added} ingredient${res.added === 1 ? "" : "s"} to your shopping list`);
+  if (res.inStock) parts.push(res.added ? `${res.inStock} already in storage` : `Everything is already in storage (${res.inStock} ingredient${res.inStock === 1 ? "" : "s"})`);
+  toast(parts.join(" \u00b7 "), res.added ? "#/shop" : "#/storage", res.added ? "View list" : "View storage");
+}
+
+// shopping lines of one planned meal: replace the not-yet-bought ones (a per-meal "put on list" / refresh)
 function refreshEntryLines(r, e) {
   shop = shop.filter((l) => l.entry !== e.id || l.done);
-  const bought = shop.filter((l) => l.entry === e.id);
-  const ratio = (e.servings || r.servings) / r.servings;
-  const entries = r.ingredients.map((i) => ingredientToEntry(i, ratio))
-    .filter((x) => x && !bought.some((l) => l.name.toLowerCase() === x.name.toLowerCase() && l.unit === x.unit));
-  const n = addToShop(entries, recipeTitle(r), e.id);
+  const ticked = shop.filter((l) => l.entry === e.id); // ticked but not moved to storage yet: counts as bought
+  let inStock = 0;
+  const buy = [];
+  needsOfMeal(r, e).forEach((n) => {
+    let miss = shortfall(n, e.id);
+    if (miss && miss.qty != null) {
+      const got = ticked.filter((l) => keyOf(l) === keyOf(n)).reduce((a, l) => a + (l.qty || 0), 0);
+      miss = miss.qty - got > EPS ? { ...miss, qty: miss.qty - got } : null;
+    } else if (miss && ticked.some((l) => keyOf(l) === keyOf(n))) miss = null;
+    if (miss) buy.push(miss); else inStock++;
+  });
+  const added = addToShop(buy, recipeTitle(r), e.id);
   saveShop();
-  return n;
+  return { added, inStock };
 }
 
 // a meal left the plan: its lines leave the list, unless you already bought them
@@ -1304,14 +1374,17 @@ function renderShop() {
     const edit = document.createElement("button");
     edit.type = "button"; edit.className = "icon-btn edit-btn"; edit.title = "Edit " + g.name;
     edit.setAttribute("aria-label", "Edit " + g.name);
-    edit.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+    edit.innerHTML = EDIT_SVG;
     edit.addEventListener("click", () => openShopEdit(g));
     const del = deleteButton("Remove " + g.name, () => { shop = shop.filter((l) => !g.lines.includes(l)); saveShop(); renderShop(); });
     li.append(label, edit, del);
     ul.append(li);
   });
   $("shopEmpty").hidden = shop.length > 0;
-  $("shopClearDone").hidden = !shop.some((i) => i.done);
+  const ticked = groups.filter((g) => g.done).length;
+  $("shopBought").hidden = !ticked;
+  $("shopBought").textContent = `I bought these (${ticked})`;
+  $("shopClearDone").hidden = !ticked;
   $("shopClearAll").hidden = shop.length === 0;
   renderShopBadge();
 }
@@ -1325,26 +1398,32 @@ function fillUnits(sel, custom = "") {
 }
 fillUnits($("shopUnit"));
 
-let editing = null;
-function openShopEdit(g) {
-  editing = g;
-  const { qty, unit } = shopQtyUnit(g);
+let editing = null; // { kind: "shop", g } or { kind: "storage", item }
+function openEdit(kind, target, name, qtyUnit, linked) {
+  editing = { kind, target };
+  const { qty, unit } = qtyUnit;
   const label = unit ? UNITS.find((u) => canonUnit(u) === unit) : "";
   fillUnits($("editUnit"), unit && !label ? unit : "");
   $("editUnit").value = label || unit || "";
-  $("editName").value = g.name;
+  $("editName").value = name;
   $("editQty").value = qty != null ? formatNum(qty) : "";
-  const linked = g.lines.some((l) => l.entry);
   $("editHint").hidden = !linked;
   $("shopEditDialog").showModal();
 }
+const openShopEdit = (g) => openEdit("shop", g, g.name, shopQtyUnit(g), g.lines.some((l) => l.entry));
+const openStorageEdit = (item) => openEdit("storage", item, item.name, shopQtyUnit(item), false);
 $("editCancel").addEventListener("click", () => $("shopEditDialog").close());
 $("shopEditForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const name = $("editName").value.trim();
   if (!name || !editing) return;
   const entry = ingredientToEntry({ qty: $("editQty").value.trim(), unit: $("editUnit").value, name });
-  const g = editing;
+  if (editing.kind === "storage") {
+    Object.assign(editing.target, { name: entry.name, qty: entry.qty, unit: entry.unit });
+    savePantry(); $("shopEditDialog").close(); renderStorage();
+    return;
+  }
+  const g = editing.target;
   // the lines of this row become one line of your own (it keeps its recipe names and tick state)
   shop = shop.filter((l) => !g.lines.includes(l));
   shop.push({ id: uid(), name: entry.name, qty: entry.qty, unit: entry.unit, done: g.done, entry: "", sources: [...g.sources.keys()] });
@@ -1352,21 +1431,95 @@ $("shopEditForm").addEventListener("submit", (e) => {
   $("shopEditDialog").close();
   renderShop();
 });
-$("shopForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const name = $("shopInput").value.trim();
-  if (!name) { $("shopInput").focus(); return; }
-  const qty = $("shopQty").value.trim(), unit = $("shopUnit").value;
-  const entry = qty || unit ? ingredientToEntry({ qty, unit, name }) : parseManual(name);
-  addToShop([entry], "");
-  $("shopInput").value = ""; $("shopQty").value = ""; $("shopUnit").value = "";
-  $("shopInput").focus();
-  renderShop();
+
+// "I bought these": ticked items leave the list and go into storage
+$("shopBought").addEventListener("click", () => {
+  const done = shop.filter((l) => l.done);
+  if (!done.length) return;
+  const n = shopGroups().filter((g) => g.done).length;
+  done.forEach((l) => addToPantry({ name: l.name, qty: l.qty, unit: l.unit }));
+  shop = shop.filter((l) => !l.done);
+  savePantry(); saveShop(); renderShop();
+  toast(`Moved ${n} item${n === 1 ? "" : "s"} to storage`, "#/storage", "View storage");
 });
 $("shopClearDone").addEventListener("click", () => { shop = shop.filter((i) => !i.done); saveShop(); renderShop(); });
 $("shopClearAll").addEventListener("click", () => {
   if (!confirm("Remove everything from the shopping list?")) return;
   shop = []; saveShop(); renderShop();
+});
+
+/* ---------- storage (what you have at home) ---------- */
+const PANTRY_KEY = "diary.storage.v1"; // [ { id, name, qty (number|null = "have some"), unit } ]
+function sanitizePantry(list) {
+  return (Array.isArray(list) ? list : []).map((i) => i && ({
+    id: /^\w{1,32}$/.test(i.id) ? i.id : uid(),
+    name: str1(i.name, 100),
+    qty: typeof i.qty === "number" && i.qty > 0 && isFinite(i.qty) ? i.qty : null,
+    unit: str1(i.unit, 20),
+  })).filter((i) => i && i.name);
+}
+let pantry = sanitizePantry(readJSON(PANTRY_KEY, []));
+function savePantry() { try { localStorage.setItem(PANTRY_KEY, JSON.stringify(pantry)); } catch { alert("Storage is full."); } }
+const pantryFind = (n) => pantry.find((p) => p.name.toLowerCase() === n.name.toLowerCase() && p.unit === n.unit);
+
+// same item + unit stacks: 500 g + 300 g flour = 800 g
+function addToPantry(n) {
+  if (!n || !n.name) return;
+  const have = pantryFind(n);
+  if (!have) { pantry.push({ id: uid(), name: n.name, qty: n.qty != null && n.qty > 0 ? n.qty : null, unit: n.unit || "" }); return; }
+  if (n.qty != null && n.qty > 0) have.qty = (have.qty || 0) + n.qty;
+}
+
+function showStorage() {
+  $("storageView").hidden = false;
+  document.title = "Storage - Diary";
+  window.scrollTo(0, 0);
+  renderStorage();
+}
+
+function renderStorage() {
+  const ul = $("pantryList");
+  ul.innerHTML = "";
+  [...pantry].sort((a, b) => a.name.localeCompare(b.name)).forEach((item) => {
+    const li = document.createElement("li");
+    li.className = "shop-row pantry-row";
+    const box = document.createElement("div");
+    box.className = "check-row pantry-text";
+    const txt = document.createElement("span");
+    txt.className = "shop-text";
+    const main = document.createElement("span");
+    main.textContent = shopText(item);
+    txt.append(main);
+    const planned = item.qty != null ? demand(keyOf(item)) : 0;
+    if (planned > EPS) {
+      const small = document.createElement("small");
+      small.textContent = `${shopText({ qty: planned, unit: item.unit, name: "" }).trim()} planned for meals` + (planned > item.qty + EPS ? " - not enough" : "");
+      small.classList.toggle("warn", planned > item.qty + EPS);
+      txt.append(small);
+    }
+    box.append(txt);
+    const edit = document.createElement("button");
+    edit.type = "button"; edit.className = "icon-btn edit-btn"; edit.title = "Edit " + item.name;
+    edit.setAttribute("aria-label", "Edit " + item.name);
+    edit.innerHTML = EDIT_SVG;
+    edit.addEventListener("click", () => openStorageEdit(item));
+    const del = deleteButton("Remove " + item.name, () => { pantry = pantry.filter((x) => x !== item); savePantry(); renderStorage(); });
+    li.append(box, edit, del);
+    ul.append(li);
+  });
+  $("pantryEmpty").hidden = pantry.length > 0;
+}
+
+fillUnits($("pantryUnit"));
+$("pantryForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("pantryInput").value.trim();
+  if (!name) { $("pantryInput").focus(); return; }
+  const qty = $("pantryQty").value.trim(), unit = $("pantryUnit").value;
+  addToPantry(qty || unit ? ingredientToEntry({ qty, unit, name }) : parseManual(name));
+  $("pantryInput").value = ""; $("pantryQty").value = ""; $("pantryUnit").value = "";
+  $("pantryInput").focus();
+  savePantry(); renderStorage();
 });
 
 /* ---------- toast ---------- */
@@ -1408,31 +1561,74 @@ function showPlan() {
   renderPlan();
 }
 
+// Change one line of a meal's shopping list by +/- an amount (keeps what you removed by hand removed)
+function nudgeEntryLine(entryId, need, delta, source) {
+  if (Math.abs(delta) < EPS) return;
+  const mine = shop.filter((l) => l.entry === entryId && !l.done && keyOf(l) === keyOf(need));
+  if (delta > 0) {
+    if (mine.length) mine[0].qty = (mine[0].qty || 0) + delta;
+    else shop.push({ id: uid(), name: need.name, qty: delta, unit: need.unit, done: false, entry: entryId, sources: source ? [source] : [] });
+    return;
+  }
+  let cut = -delta;
+  mine.forEach((l) => {
+    if (cut < EPS || l.qty == null) return;
+    const take = Math.min(l.qty, cut);
+    l.qty -= take; cut -= take;
+    if (l.qty < EPS) shop = shop.filter((x) => x !== l);
+  });
+}
+
 function setMealPeople(r, e, next) {
   if (!(next >= 1 && next <= 99)) return;
-  const ratio = next / (e.servings || r.servings);
+  const oldNeeds = needsOfMeal(r, e);
   e.servings = next;
   savePlan();
-  let scaled = 0;
-  shop.forEach((l) => { // in place, so lines you removed by hand stay removed
-    if (l.entry === e.id && !l.done && l.qty != null) { l.qty *= ratio; scaled++; }
+  // what has to be bought changes by (new shortfall - old shortfall): stock is looked at again, not just multiplied
+  needsOfMeal(r, e).forEach((n) => {
+    if (n.qty == null) return;
+    const before = oldNeeds.find((o) => keyOf(o) === keyOf(n));
+    const buyNow = shortfall(n, e.id), buyBefore = before && shortfall(before, e.id);
+    nudgeEntryLine(e.id, n, (buyNow ? buyNow.qty : 0) - (buyBefore ? buyBefore.qty : 0), recipeTitle(r));
   });
-  if (scaled) saveShop();
+  saveShop();
   renderPlan();
 }
 
 // cooked = the ingredients were used up, so the meal's lines leave the shopping list (bought or not)
 function setCooked(e, on) {
-  if (on) e.cooked = true; else delete e.cooked;
-  savePlan();
+  const r = recipes.find((x) => x.id === e.rid);
   let msg;
   if (on) {
+    e.cooked = true;
+    // the ingredients are used up: take them out of storage (what was there), and off the shopping list
+    const used = [];
+    if (r) needsOfMeal(r, e).forEach((n) => {
+      const have = pantryFind(n);
+      if (!have || have.qty == null || n.qty == null) return;
+      const take = Math.min(have.qty, n.qty);
+      if (take < EPS) return;
+      have.qty -= take;
+      used.push({ name: have.name, unit: have.unit, qty: take });
+      if (have.qty < EPS) pantry = pantry.filter((x) => x !== have);
+    });
+    if (used.length) e.used = used;
     const mine = shop.filter((l) => l.entry === e.id).length;
     if (mine) { shop = shop.filter((l) => l.entry !== e.id); saveShop(); }
-    msg = mine ? `Cooked! Took ${mine} ingredient${mine === 1 ? "" : "s"} off your shopping list` : "Marked as cooked";
+    savePantry();
+    const parts = [];
+    if (used.length) parts.push(`used ${used.length} ingredient${used.length === 1 ? "" : "s"} from storage`);
+    if (mine) parts.push(`took ${mine} off your shopping list`);
+    msg = parts.length ? "Cooked! " + parts.join(" and ").replace(/^./, (c) => c.toUpperCase()) : "Marked as cooked";
   } else {
-    msg = 'Not cooked yet. Tap "Put on shopping list" if you need its ingredients again';
+    delete e.cooked;
+    (e.used || []).forEach((u) => addToPantry(u)); // give back what was used
+    const gave = (e.used || []).length;
+    delete e.used;
+    savePantry();
+    msg = (gave ? "Not cooked yet - put the ingredients back in storage. " : "Not cooked yet. ") + 'Tap "Put on shopping list" to check what you need to buy';
   }
+  savePlan();
   renderPlan();
   toast(msg);
 }
@@ -1517,8 +1713,8 @@ function renderPlan() {
       toList.type = "button"; toList.className = "chip"; toList.textContent = "Update shopping list";
       toList.title = "Put this meal's ingredients on the shopping list (replaces the ones not bought yet)";
       toList.addEventListener("click", () => {
-        const n = refreshEntryLines(r, e);
-        toast(n ? `Put ${n} ingredient${n === 1 ? "" : "s"} on your shopping list` : "Nothing new to add - it's all on your list", "#/shop", "View list");
+        const res = refreshEntryLines(r, e);
+        if (res.added || res.inStock) shopToast(res); else toast("This recipe has no ingredients yet");
       });
       ctl.append(stepper("\u2212", "Fewer people", -1), count, stepper("+", "More people", 1), toList);
       row.append(top);
@@ -1537,15 +1733,16 @@ $("weekToday").addEventListener("click", () => { weekOffset = 0; renderPlan(); }
 // only meals that have nothing on the list yet, so pressing it twice never doubles anything
 $("planToShop").addEventListener("click", () => {
   const today = dkey(new Date());
-  let meals = 0, lines = 0;
+  let meals = 0, lines = 0, inStock = 0;
   weekDays().map(dkey).filter((k) => k >= today).forEach((k) => (plan[k] || []).forEach((e) => {
     const r = recipes.find((x) => x.id === e.rid);
     if (!r || e.cooked || shop.some((l) => l.entry === e.id)) return;
-    const n = addRecipeToShop(r, e.id, e.servings);
-    if (n) { meals++; lines += n; }
+    const res = addRecipeToShop(r, e.id, e.servings);
+    inStock += res.inStock;
+    if (res.added) { meals++; lines += res.added; }
   }));
-  if (!meals) { toast("This week's meals are already on your list"); return; }
-  toast(`Added ${meals} meal${meals === 1 ? "" : "s"} (${lines} ingredient${lines === 1 ? "" : "s"}) to your shopping list`, "#/shop", "View list");
+  if (!meals) { toast("Nothing to add - this week's meals are already on your list or in storage"); return; }
+  toast(`Added ${meals} meal${meals === 1 ? "" : "s"} (${lines} ingredient${lines === 1 ? "" : "s"}) to your shopping list` + (inStock ? ` \u00b7 ${inStock} already in storage` : ""), "#/shop", "View list");
 });
 
 let autoShop = localStorage.getItem(AUTO_KEY) !== "0"; // on by default
@@ -1593,8 +1790,7 @@ function renderPicker() {
       $("pickDialog").close();
       renderPlan();
       if (autoShop && pickDate >= dkey(new Date())) { // meals in the past don't need shopping
-        const n = addRecipeToShop(r, entry.id, entry.servings);
-        if (n) toast(`Added ${n} ingredient${n === 1 ? "" : "s"} to your shopping list`, "#/shop", "View list");
+        shopToast(addRecipeToShop(r, entry.id, entry.servings));
       }
     });
     li.append(b);

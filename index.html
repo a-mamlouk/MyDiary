@@ -11,8 +11,9 @@
   <main class="app">
     <nav id="tabs" class="tabs" hidden>
       <a href="#/" data-tab="list">Recipes</a>
-      <a href="#/plan" data-tab="plan">Meal plan</a>
+      <a href="#/plan" data-tab="plan">Plan</a>
       <a href="#/shop" data-tab="shop">Shopping <span id="shopCount" class="count" hidden></span></a>
+      <a href="#/storage" data-tab="storage">Storage</a>
     </nav>
     <!-- LIST SCREEN -->
     <div id="listView" hidden>
@@ -138,9 +139,24 @@
         <select id="shopUnit" class="ing-unit shop-unit" aria-label="Unit"></select>
         <button class="btn shop-add" type="submit">Add</button>
       </form>
+      <button id="shopBought" class="btn bought-btn" type="button" hidden>I bought these</button>
       <ul id="shopList" class="checklist shop-list"></ul>
       <p id="shopEmpty" class="muted" hidden>Nothing here yet. Add items above, or tap "Add to shopping list" on a recipe or in the meal plan. Same ingredients are added together.</p>
       <button id="shopClearAll" class="btn danger" type="button" hidden>Clear whole list</button>
+    </div>
+
+    <!-- STORAGE -->
+    <div id="storageView" hidden>
+      <header><h1>Storage</h1></header>
+      <p class="muted hint">What you have at home. Ingredients you buy end up here, cooked meals use them up, and planning a meal only puts what is missing on the shopping list.</p>
+      <form id="pantryForm" class="shop-form">
+        <input id="pantryInput" class="shop-name" type="text" placeholder="Item (e.g. flour)" autocomplete="off" enterkeyhint="done" aria-label="Item">
+        <input id="pantryQty" class="shop-qty" type="text" inputmode="decimal" placeholder="Amount" aria-label="Amount">
+        <select id="pantryUnit" class="ing-unit shop-unit" aria-label="Unit"></select>
+        <button class="btn shop-add" type="submit">Add</button>
+      </form>
+      <ul id="pantryList" class="checklist shop-list"></ul>
+      <p id="pantryEmpty" class="muted" hidden>Nothing in storage yet. Add what you already have, or tick items on the shopping list and tap "I bought these".</p>
     </div>
 
     <!-- MEAL PLANNER -->
