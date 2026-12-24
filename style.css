@@ -386,6 +386,18 @@ input, textarea { font-size: 16px; min-width: 0; } /* 16px stops Android/iOS zoo
 .thanks-dialog .btn { min-width: 140px; }
 .export-actions { display: grid; gap: 8px; margin-top: 8px; }
 
+/* editor header stays at the top while scrolling: back to the list + favourite star always in reach */
+.back-nav { gap: 0; margin-left: -10px; padding: 0 12px 0 6px; border-radius: 10px; font-weight: 600; }
+.back-nav:active { background: var(--accent-tint); }
+.back-nav svg { flex: 0 0 auto; }
+.edit-bar {
+  position: sticky; top: 0; z-index: 6;
+  /* pull up over the .app top padding so the bar sits flush with the top of the screen */
+  margin: calc(-1 * max(16px, env(safe-area-inset-top))) -16px 8px;
+  padding: calc(env(safe-area-inset-top) + 6px) 16px 6px; background: var(--bg);
+  box-shadow: 0 1px 0 var(--border);
+}
+
 /* editor: Save sits above Share recipe, green like Start cooking */
 .save-btn { background: var(--green); font-weight: 600; }
 .save-btn:disabled { opacity: .4; cursor: default; }
