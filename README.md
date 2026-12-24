@@ -10,8 +10,8 @@ A mini cooking app for saving your own recipes. It runs entirely in your browser
 - **Add a picture** two ways:
   - **Upload picture** – pick an image from your phone or computer. It is downscaled (max 800px, JPEG) so several recipes fit in storage.
   - **From link** – paste an image URL from the internet.
-- **Automatic scaling** – change the "For N people" number and ingredient quantities rescale (supports values like `200 g`, `1/2 cup`, `1 1/2 tsp`, `0,5 l`).
-- **Autosave** – every change is saved instantly; a small "Saved" indicator confirms it.
+- **Automatic scaling** – change the "For N people" number and ingredient quantities rescale (supports values like `200 g`, `1/2 cup`, `1 1/2 tsp`, `0,5 l`, `2-3 eggs`, `½ cup`). Whole pieces stay whole: 3 eggs for 2 people shows 2 eggs for 1 person (set the unit to **Piece** for this).
+- **Save** – edits to a recipe are kept only when you tap **Save**. Leaving the recipe without saving discards the changes (a notice tells you). The exact amounts are kept, so scaling back to the original number of people gives the original quantities.
 - **Share a recipe** – tap **Share recipe** on a recipe page (or **Select** > **Export selected** for several, or **Back up all recipes**). In the Android app this opens Android's share sheet, so you can send the file by **Bluetooth**, Nearby Share, WhatsApp, e-mail, AirDrop-like apps… In a browser on a phone it uses the browser's share sheet; on a computer it downloads a `<name>.diary.json` file. **Pictures you uploaded are inside the file**; a picture added "from link" is only a web address, so the other person needs internet to see it (upload the picture instead to make it travel with the recipe).
 - **Import a recipe** – tap **Import recipe** on the list screen and pick one or more `.diary.json` files you received (files received over Bluetooth are usually in the phone's Downloads or Bluetooth folder). They are added as new recipes and never overwrite existing ones.
 - **Search and filter** – search by dish name, ingredient or tag; tap tag chips (or **Favorites**) to narrow the list.

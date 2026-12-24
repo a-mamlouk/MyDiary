@@ -47,6 +47,7 @@
           Restore backup
           <input id="restoreFile" type="file" accept=".json,application/json" multiple hidden>
         </label>
+        <button id="reminderBtn" class="btn ghost" type="button" hidden>Backup reminder: On</button>
         <button id="themeBtn" class="btn ghost" type="button">Theme: Auto</button>
         <button id="installBtn" class="btn ghost" type="button" hidden>Install app</button>
       </div>
@@ -130,6 +131,7 @@
         <textarea id="notes" rows="3" placeholder="Tips, tweaks, what to change next time..."></textarea>
       </section>
 
+      <button id="saveBtn" class="btn share save-btn" type="button" disabled>Save</button>
       <button id="shareBtn" class="btn share" type="button">Share recipe</button>
       <button id="deleteBtn" class="btn danger" type="button">Delete recipe</button>
     </div>

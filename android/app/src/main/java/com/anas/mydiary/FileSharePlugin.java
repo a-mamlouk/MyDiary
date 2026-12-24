@@ -30,7 +30,8 @@ public class FileSharePlugin extends Plugin {
     private File fileFor(String filename) {
         File dir = new File(getContext().getCacheDir(), "shared"); // covered by <cache-path> in res/xml/file_paths.xml
         if (!dir.exists()) dir.mkdirs();
-        String safe = (filename == null ? "diary.json" : filename).replaceAll("[^A-Za-z0-9._ -]", "_");
+        // keep letters from any language (é, ü, Arabic...), digits, dots, spaces and dashes
+        String safe = (filename == null ? "diary.json" : filename).replaceAll("[^\\p{L}\\p{M}\\p{N}._ -]", "_");
         return new File(dir, safe);
     }
 

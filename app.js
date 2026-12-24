@@ -63,16 +63,66 @@ function cleanTags(list) {
 const allTags = () => cleanTags(recipes.flatMap((r) => r.tags || [])).sort((a, b) => a.localeCompare(b));
 
 let saveTimer;
-function save(touch = true) {
-  if (current && touch) {
-    current.updated = Date.now(); // a star isn't an edit, so it passes touch = false
-    if (cookState[current.id]) { delete cookState[current.id]; saveCook(); } // edited recipe: old check marks no longer line up
-  }
-  persistRecipes(current || undefined);
+let dirty = false; // the recipe open in the editor has changes that are not saved yet
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+// The editor works on a copy: nothing reaches the saved list until Save is pressed.
+// Compares what the recipe contains, ignoring the empty row kept at the bottom of each list
+// and the internal number fields (so going back to the same amounts counts as no change).
+function recipeText(r) {
+  const plain = {
+    ...r,
+    ingredients: r.ingredients.filter((i) => !ingEmpty(i)).map((i) => ({ qty: i.qty, unit: i.unit, name: i.name })),
+    steps: r.steps.filter((s) => !stepEmpty(s)).map((s) => ({ text: s.text })),
+    updated: 0,
+  };
+  const byKey = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0); // same key order every time
+  return JSON.stringify(plain, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(byKey)) : v));
+}
+function hasUnsavedChanges() {
+  const saved = recipes.find((r) => r.id === current.id);
+  return !saved || recipeText(saved) !== recipeText(current);
+}
+
+// after every edit: Save is enabled only when the recipe differs from the saved one
+function save() {
+  const changed = hasUnsavedChanges();
+  dirty = changed;
+  $("saveBtn").disabled = !changed;
   const el = $("saved");
+  clearTimeout(saveTimer);
+  if (changed) {
+    el.textContent = "Not saved yet";
+    el.classList.add("show");
+  } else {
+    el.classList.remove("show");
+  }
+}
+
+function saveRecipe() {
+  if (!current) return;
+  const done = clone(current);
+  done.updated = Date.now();
+  const i = recipes.findIndex((r) => r.id === done.id);
+  if (i < 0) recipes.push(done); else recipes[i] = done;
+  if (cookState[done.id]) { delete cookState[done.id]; saveCook(); } // edited recipe: old check marks no longer line up
+  current = clone(done); // keep editing a separate copy, so unsaved edits never reach the saved list
+  dirty = false;
+  persistRecipes(done);
+  flushRecipes();
+  $("saveBtn").disabled = true;
+  const el = $("saved");
+  el.textContent = "Saved";
   el.classList.add("show");
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => el.classList.remove("show"), 900);
+  saveTimer = setTimeout(() => el.classList.remove("show"), 1500);
+}
+
+// Leaving the editor throws away anything that was not saved.
+function leaveEditor() {
+  if (current && dirty) toast("Changes not saved");
+  current = null;
+  dirty = false;
 }
 
 /* ---------- routing ---------- */
@@ -82,6 +132,7 @@ function route() {
   const h = location.hash;
   const m = h.match(/^#\/r\/(\w+)(\/cook)?/);
   const r = m && recipes.find((x) => x.id === m[1]);
+  if (current && !(r && !m[2] && r.id === current.id)) leaveEditor(); // going anywhere but back to this recipe's editor
   ["listView", "editView", "cookView", "planView", "shopView", "storageView"].forEach((id) => { $(id).hidden = true; });
   // the three top-level screens share the tab bar
   const tab = r ? null : h === "#/plan" ? "plan" : h === "#/shop" ? "shop" : h === "#/storage" ? "storage" : "list";
@@ -105,7 +156,8 @@ let activeTags = new Set();
 function showList() {
   current = null;
   // drop recipes that were created but never filled in
-  const filled = recipes.filter((r) => r.title.trim() || r.image || r.ingredients.some((i) => i.name.trim()) || r.steps.some((s) => s.text.trim()));
+  const filled = recipes.filter((r) => r.title.trim() || r.image || r.notes.trim() || r.tags.length || r.prepTime || r.cookTime
+    || r.ingredients.some((i) => i.name.trim()) || r.steps.some((s) => s.text.trim()));
   if (filled.length !== recipes.length) { recipes = filled; persistRecipes(); }
 
   $("editView").hidden = true;
@@ -217,8 +269,11 @@ function renderCards() {
   $("emptyMsg").hidden = recipes.length > 0;
   $("noMatch").hidden = !(recipes.length > 0 && shown.length === 0 && filtering);
   $("backupBar").hidden = selecting;
-  $("backupBtn").hidden = recipes.length === 0;
+  $("backupBtn").hidden = !hasAnything();
 }
+
+// a backup is worth making as soon as there is anything at all to keep
+const hasAnything = () => recipes.length > 0 || shop.length > 0 || pantry.length > 0 || Object.keys(plan).length > 0;
 
 $("search").addEventListener("input", (e) => { query = e.target.value; renderCards(); });
 $("clearFilters").addEventListener("click", () => {
@@ -269,8 +324,14 @@ $("newBtn").addEventListener("click", () => {
 });
 
 /* ---------- editor screen ---------- */
-function showEditor(r) {
-  current = r;
+function showEditor(original) {
+  if (!current || current.id !== original.id) { // a new visit starts from the saved version
+    current = clone(original);
+    dirty = false;
+    $("saved").classList.remove("show");
+    $("saveBtn").disabled = true;
+  }
+  const r = current;
   $("listView").hidden = true;
   $("editView").hidden = false;
   $("linkForm").hidden = true;
@@ -311,6 +372,8 @@ $("favBtn").addEventListener("click", () => {
   current.favorite = !current.favorite;
   renderFav(); save(false);
 });
+
+$("saveBtn").addEventListener("click", saveRecipe);
 
 /* ---------- tags ---------- */
 function renderTags() {
@@ -356,7 +419,7 @@ $("tagInput").addEventListener("change", addTagsFromInput); // also picks up dat
 $("deleteBtn").addEventListener("click", () => {
   withUndo(["recipes", "plan", "shop"], () => {
     const name = current.title.trim() || "Untitled dish";
-    recipes = recipes.filter((r) => r !== current);
+    recipes = recipes.filter((r) => r.id !== current.id); // current is a copy, so match by id
     current = null;
     persistRecipes();
     location.hash = "#/";
@@ -374,7 +437,8 @@ function stamp() {
 }
 
 function fileName(r) {
-  const base = (r.title.trim() || "recipe").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") || "recipe";
+  // keeps letters from any language (é, ü, Arabic...), digits, spaces and dashes
+  const base = (r.title.trim() || "recipe").replace(/[^\p{L}\p{M}\p{N}\- ]+/gu, "").trim().replace(/\s+/g, "-") || "recipe";
   return `${base}_${stamp()}.diary.json`;
 }
 
@@ -483,7 +547,11 @@ function sanitizeImported(data) {
   const servings = parseInt(r.servings, 10);
   const ingredients = (Array.isArray(r.ingredients) ? r.ingredients : []).map((i) => {
     const qty = str(i && i.qty);
-    return { qty, unit: str(i && i.unit), name: str(i && i.name), ...parseQty(qty) };
+    const parsed = parseQty(qty);
+    // a backup keeps the exact amount (e.g. 1.5 shown as 2), so scaling after a restore is still right
+    const exact = i && typeof i.num === "number" && isFinite(i.num) ? { num: i.num, to: typeof i.to === "number" ? i.to : null } : {};
+    if (i && typeof i.count === "boolean") exact.count = i.count;
+    return { qty, unit: str(i && i.unit), name: str(i && i.name), ...parsed, ...exact };
   });
   const steps = (Array.isArray(r.steps) ? r.steps : []).map((s) => ({ text: str(s && s.text) }));
   const image = str(r.image);
@@ -516,7 +584,7 @@ $("restoreFile").addEventListener("change", (e) => {
 /* ---------- full backup ---------- */
 // A backup is the normal bundle format with every recipe (and your stars), so restoring is just an import.
 $("backupBtn").addEventListener("click", () => {
-  if (!recipes.length) return;
+  if (!hasAnything()) return;
   const json = JSON.stringify({ format: BUNDLE_FORMAT, version: 1, backup: true, recipes: recipes.map((r) => exportable(r, true)), plan, shopping: shop, storage: pantry }, null, 2);
   const n = recipes.length;
   shareFile(new File([json], `diary-backup-${n}-recipes_${stamp()}.diary.json`, { type: "application/json" }), `Diary backup (${n} recipe${n === 1 ? "" : "s"})`);
@@ -529,21 +597,26 @@ async function importFiles(files, title) {
   for (const f of files) {
     try {
       const data = JSON.parse(await f.text());
-      if (data && data.format === BUNDLE_FORMAT) {
+      const isBundle = !!data && data.format === BUNDLE_FORMAT;
+      if (isBundle) {
         extras.plan.push(sanitizePlan(data.plan));
         extras.shop.push(...sanitizeShop(data.shopping));
         extras.storage.push(...sanitizePantry(data.storage));
       }
-      const items = data && data.format === BUNDLE_FORMAT && Array.isArray(data.recipes)
+      const items = isBundle && Array.isArray(data.recipes)
         ? data.recipes.map((recipe) => sanitizeImported({ format: FORMAT, recipe }))
         : [sanitizeImported(data)];
       const ok = items.filter(Boolean);
       candidates.push(...ok);
-      if (!ok.length) failed++;
+      if (!ok.length && !isBundle) failed++; // a backup with no recipes in it is still a valid file
     } catch { failed++; }
   }
   if (failed) alert(failed === files.length ? "That file isn't a Diary recipe." : `${failed} file(s) weren't valid Diary recipes and were skipped.`);
-  if (candidates.length) openImportPreview(candidates, title, extras);
+  if (candidates.length || hasExtras(extras)) openImportPreview(candidates, title, extras);
+}
+
+function hasExtras(x) {
+  return x.plan.some((p) => Object.keys(p).length > 0) || x.shop.length > 0 || x.storage.length > 0;
 }
 
 /* ---------- import preview ---------- */
@@ -587,8 +660,9 @@ function openImportPreview(candidates, title = "Import recipes", extras = null) 
 
   function refresh() {
     const n = boxes.filter((b) => b.checked).length;
-    $("importConfirm").textContent = n ? `Import selected (${n})` : "Import selected";
-    $("importConfirm").disabled = n === 0;
+    const listsOn = !!extras && hasExtras(extras); // a backup's plan / shopping list / storage can be restored without any recipe
+    $("importConfirm").textContent = n ? `Import selected (${n})` : listsOn ? "Restore lists" : "Import selected";
+    $("importConfirm").disabled = n === 0 && !listsOn;
     $("importAll").textContent = n === boxes.length ? "Select none" : "Select all";
   }
   $("importAll").onclick = () => {
@@ -616,29 +690,56 @@ function openImportPreview(candidates, title = "Import recipes", extras = null) 
 
 /* ---------- scaling ---------- */
 // Quantity text like "200 g", "1/2 cup", "1 1/2 tsp", "0,5 l" -> number + rest.
+// "½" and "1½" are read as "1/2" and "1 1/2"
+const FRACTION_CHARS = { "½": "1/2", "⅓": "1/3", "⅔": "2/3", "¼": "1/4", "¾": "3/4", "⅛": "1/8" };
 function parseQty(text) {
-  const m = text.match(/^\s*(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)\s*(.*)$/);
-  if (!m) return { num: null, rest: text };
-  const raw = m[1];
-  let num;
-  if (raw.includes("/")) {
-    const parts = raw.split(/\s+/);
-    const [a, b] = parts[parts.length - 1].split("/").map(Number);
-    num = (parts.length === 2 ? Number(parts[0]) : 0) + a / b;
-  } else num = Number(raw.replace(",", "."));
-  return { num: isFinite(num) ? num : null, rest: m[2] ? " " + m[2] : "" };
+  const t = text
+    .replace(/(\d)\s*([½⅓⅔¼¾⅛])/g, "$1 $2")
+    .replace(/[½⅓⅔¼¾⅛]/g, (c) => FRACTION_CHARS[c]);
+  const num1 = (raw) => {
+    if (raw.includes("/")) {
+      const parts = raw.split(/\s+/);
+      const [a, b] = parts[parts.length - 1].split("/").map(Number);
+      return (parts.length === 2 ? Number(parts[0]) : 0) + a / b;
+    }
+    return Number(raw.replace(",", "."));
+  };
+  // a range such as "2-3" or "2 to 3": num is the low end, to is the high end
+  const range = t.match(/^\s*(\d+(?:[.,]\d+)?)\s*(?:-|\u2013|to)\s*(\d+(?:[.,]\d+)?)\s*(.*)$/);
+  if (range) {
+    const a = num1(range[1]), b = num1(range[2]);
+    if (isFinite(a) && isFinite(b)) return { num: a, to: b, rest: range[3] ? " " + range[3] : "" };
+  }
+  const m = t.match(/^\s*(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?)\s*(.*)$/);
+  if (!m) return { num: null, to: null, rest: text };
+  const num = num1(m[1]);
+  return { num: isFinite(num) ? num : null, to: null, rest: m[2] ? " " + m[2] : "" };
 }
 
 function formatNum(n) {
   return String(Math.round(n * 100) / 100);
 }
 
+// A whole amount of pieces ("3 eggs") is shown in whole pieces: 1.5 becomes 2. The exact number is kept underneath,
+// so going back to the original number of people still gives 3.
+const wholeAmount = (x) => Number.isInteger(x.num) && x.num >= 1 && x.to == null;
+function countItem(i) {
+  const whole = i.count !== undefined ? i.count : wholeAmount(i);
+  return whole && (i.unit === "Piece" || (!i.unit && !i.rest));
+}
+function showQty(it) {
+  const shown = (n) => formatNum(countItem(it) ? Math.max(1, Math.round(n)) : n);
+  it.qty = shown(it.num) + (it.to != null ? "-" + shown(it.to) : "") + it.rest;
+}
+
 function scaleIngredients(ratio) {
   current.ingredients.forEach((it) => {
     if (it.num == null) Object.assign(it, parseQty(it.qty || "")); // e.g. migrated data
     if (it.num == null) return;
+    if (it.count === undefined) it.count = wholeAmount(it); // remember whether it was a whole amount before scaling
     it.num *= ratio; // keep full precision so 2 -> 3 -> 2 returns to the original
-    it.qty = formatNum(it.num) + it.rest;
+    if (it.to != null) it.to *= ratio;
+    showQty(it);
   });
   renderList($("ingredients"), current.ingredients, ingredientRow, ingEmpty);
 }
@@ -657,6 +758,7 @@ function renderPhoto() {
   const has = !!current.image;
   $("photoImg").hidden = !has;
   $("photoEmpty").hidden = has;
+  $("photoEmpty").textContent = "No picture yet";
   $("removeImg").hidden = !has;
   if (has) $("photoImg").src = current.image;
 }
@@ -694,10 +796,12 @@ $("linkForm").addEventListener("submit", (e) => {
   $("linkForm").hidden = true;
   renderPhoto(); save();
 });
+// A link that can't load (e.g. offline) keeps its address; the box says so and Remove is still there.
 $("photoImg").addEventListener("error", () => {
   if (current && current.image.startsWith("http")) {
-    alert("Couldn't load that image link.");
-    current.image = ""; renderPhoto(); save();
+    $("photoImg").hidden = true;
+    $("photoEmpty").hidden = false;
+    $("photoEmpty").textContent = "Picture can't load right now - check your internet connection";
   }
 });
 $("removeImg").addEventListener("click", () => {
@@ -781,14 +885,18 @@ const ingredientRow = {
     const units = item.unit && !UNITS.includes(item.unit) ? [...UNITS, item.unit] : UNITS;
     units.forEach((u) => unit.append(new Option(u, u)));
     unit.value = item.unit || "";
-    unit.addEventListener("change", () => { item.unit = unit.value; save(); sync(); });
+    unit.addEventListener("change", () => {
+      item.unit = unit.value;
+      if (item.num != null) { showQty(item); qty.value = item.qty; } // whole pieces depend on the unit
+      save(); sync();
+    });
     const name = Object.assign(document.createElement("input"), {
       className: "ing-name", placeholder: "Add ingredient", value: item.name,
     });
     qty.addEventListener("input", () => {
       item.qty = qty.value;
       const p = parseQty(qty.value);
-      item.num = p.num; item.rest = p.rest;
+      item.num = p.num; item.to = p.to; item.rest = p.rest; item.count = wholeAmount(p);
       save(); sync();
     });
     name.addEventListener("input", () => { item.name = name.value; save(); sync(); });
@@ -1261,9 +1369,11 @@ const UNIT_SHOW = { tbsp: "big spoon", tsp: "coffee spoon" };
 function ingredientToEntry(i, ratio = 1) {
   const name = (i.name || "").trim();
   if (!name) return null;
-  const p = parseQty(i.qty || "");
+  const parsed = parseQty(i.qty || "");
+  const p = i.num != null ? { ...parsed, num: i.num } : parsed; // the exact amount, not the rounded text on screen
   let unit = canonUnit((i.unit || "").trim() || p.rest.trim());
   let qty = p.num != null && p.num > 0 ? p.num * ratio : null; // ratio = people cooked for / people in the recipe
+  if (qty != null && countItem(i)) qty = Math.max(1, Math.round(qty)); // whole pieces
   if (qty == null) unit = "";
   if (qty != null && TO_BASE[unit]) { qty *= TO_BASE[unit][1]; unit = TO_BASE[unit][0]; }
   return { name, qty, unit };
@@ -1640,13 +1750,23 @@ function toast(msg, href = "", linkText = "", undo = null) {
   if (href) actions.append(Object.assign(document.createElement("a"), { href, textContent: linkText }));
   if (undo) {
     const b = Object.assign(document.createElement("button"), { type: "button", textContent: "Undo" });
-    b.addEventListener("click", () => { t.hidden = true; clearTimeout(toastTimer); undo(); });
+    b.addEventListener("click", () => { hideToast(); clearTimeout(toastTimer); undo(); });
     actions.append(b);
   }
   if (actions.children.length) t.append(actions);
+  t.classList.remove("fading");
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 7000 : 3500);
+  toastTimer = setTimeout(hideToast, undo ? 7000 : 3500);
+}
+
+// fades the message out, then hides it (a plain hidden = true would make it vanish at once)
+function hideToast() {
+  const t = $("toast");
+  t.classList.add("fading");
+  setTimeout(() => {
+    if (t.classList.contains("fading")) { t.hidden = true; t.classList.remove("fading"); }
+  }, 400);
 }
 
 /* ---------- undo for deletes ---------- */
@@ -1672,12 +1792,34 @@ function refreshView() {
 function withUndo(names, action) {
   const snap = names.map((n) => [n, JSON.stringify(STORES[n].get())]);
   const out = action();
+  const afterAction = names.map((n) => [n, JSON.stringify(STORES[n].get())]);
   const [msg, href = "", linkText = ""] = Array.isArray(out) ? out : [out];
   toast(msg, href, linkText, () => {
-    snap.forEach(([n, json]) => STORES[n].set(JSON.parse(json)));
+    // If nothing changed since the delete, put back the exact copy. Otherwise only add back what was removed,
+    // so anything added or changed in the meantime is kept.
+    const untouched = afterAction.every(([n, json]) => JSON.stringify(STORES[n].get()) === json);
+    snap.forEach(([n, json]) => {
+      const old = JSON.parse(json);
+      STORES[n].set(untouched ? old : addMissing(STORES[n].get(), old));
+    });
     snap.forEach(([n]) => STORES[n].save());
     refreshView();
   });
+}
+
+// now = current list (array with ids, or plan object by date); old = the copy from before the delete
+function addMissing(now, old) {
+  if (Array.isArray(old)) {
+    const have = new Set(now.map((x) => x.id));
+    return [...now, ...old.filter((x) => !have.has(x.id))];
+  }
+  const out = JSON.parse(JSON.stringify(now));
+  Object.entries(old).forEach(([date, list]) => {
+    const have = new Set((out[date] || []).map((e) => e.id));
+    const missing = list.filter((e) => !have.has(e.id));
+    if (missing.length) out[date] = [...(out[date] || []), ...missing];
+  });
+  return out;
 }
 
 /* ---------- meal planner ---------- */
@@ -1997,6 +2139,82 @@ if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !inAn
 ensureTick();
 
 route();
+
+/* ---------- backup reminder (Android app only) ---------- */
+// A notification every 2 weeks, Sunday at 22:00. The phone shows it even when Diary is closed.
+// The plugin can't repeat "every 2 weeks" itself, so a year of dates is scheduled, 2 weeks apart,
+// from a fixed start date. Each time the app opens the list is set again, so it never runs out.
+const REMINDER_KEY = "diary.backupReminder.v1";
+const REMINDER_CHANNEL = "backup";
+const REMINDER_FIRST_ID = 7100, REMINDER_COUNT = 26;
+const reminderPlugin = () => nativePlugin("LocalNotifications");
+let reminder = {};
+try { reminder = JSON.parse(localStorage.getItem(REMINDER_KEY)) || {}; } catch {}
+function saveReminder() { try { localStorage.setItem(REMINDER_KEY, JSON.stringify(reminder)); } catch {} }
+
+// the first Sunday 22:00 that is after `from`
+function firstReminderDate(from) {
+  const d = new Date(from);
+  d.setHours(22, 0, 0, 0);
+  d.setDate(d.getDate() + ((7 - d.getDay()) % 7)); // getDay(): Sunday = 0
+  if (d <= from) d.setDate(d.getDate() + 7);
+  return d;
+}
+
+function reminderDates() {
+  const d = new Date(reminder.anchor), now = Date.now();
+  while (d <= now) d.setDate(d.getDate() + 14); // skip the ones already past
+  const out = [];
+  for (let k = 0; k < REMINDER_COUNT; k++) { out.push(new Date(d)); d.setDate(d.getDate() + 14); }
+  return out;
+}
+
+// Sets the notifications to match the settings. Returns true when they are scheduled.
+async function refreshReminder(askPermission) {
+  const LN = reminderPlugin();
+  if (!LN) return false; // not the Android app
+  try {
+    await LN.cancel({ notifications: Array.from({ length: REMINDER_COUNT }, (_, k) => ({ id: REMINDER_FIRST_ID + k })) });
+    if (!reminder.on) return false;
+    let perm = await LN.checkPermissions();
+    if (perm.display !== "granted" && askPermission) perm = await LN.requestPermissions();
+    if (perm.display !== "granted") return false;
+    await LN.createChannel({ id: REMINDER_CHANNEL, name: "Backup reminder", description: "Reminds you to back up your recipes", importance: 4 }).catch(() => {});
+    await LN.schedule({
+      notifications: reminderDates().map((at, k) => ({
+        id: REMINDER_FIRST_ID + k,
+        title: "Back up your recipes",
+        body: "Open Diary and tap Back up all recipes, then keep the file somewhere safe.",
+        channelId: REMINDER_CHANNEL,
+        schedule: { at, allowWhileIdle: true },
+      })),
+    });
+    return true;
+  } catch (err) {
+    console.warn("Backup reminder not set:", err);
+    return false;
+  }
+}
+
+function renderReminderBtn() {
+  $("reminderBtn").hidden = !reminderPlugin();
+  $("reminderBtn").textContent = "Backup reminder: " + (reminder.on ? "On" : "Off");
+}
+
+$("reminderBtn").addEventListener("click", async () => {
+  reminder.on = !reminder.on;
+  if (!reminder.anchor) reminder.anchor = firstReminderDate(new Date()).toISOString();
+  saveReminder(); renderReminderBtn();
+  const ok = await refreshReminder(true);
+  if (reminder.on && !ok) toast("Allow notifications for Diary in your phone's settings to get the reminder");
+});
+
+// first start: reminder on, Sunday 22:00 every 2 weeks from the next Sunday
+if (reminder.on === undefined) reminder.on = true;
+if (!reminder.anchor) reminder.anchor = firstReminderDate(new Date()).toISOString();
+saveReminder();
+renderReminderBtn();
+refreshReminder(true);
 
 /* ---------- one-time thank-you ---------- */
 const THANKS_KEY = "diary.thanks.v1";
